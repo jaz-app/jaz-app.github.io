@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=11; // gleich wie in sw.js
+const VER=12; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -440,15 +440,22 @@ $('netBtn').addEventListener('click',()=>location.reload());
 const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 let ask=null;
-if(!installed){
-  $('inst').hidden=false;
-  $('instTxt').textContent=ios
+const manual=ios
     ?'Tippe in Safari auf Teilen und dann auf „Zum Home-Bildschirm“. Mach das, bevor du Zeiten einträgst: Die App auf dem Home-Bildschirm hat ihren eigenen Speicher.'
     :'Öffne das Browser-Menü und wähle „App installieren“ oder „Zum Startbildschirm hinzufügen“. Danach läuft sie ohne Browserleiste und ohne Internet.';
+if(!installed){
+  $('inst').hidden=false;
+  $('instTxt').textContent=manual;
 }
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('instBtn').hidden=false;$('instTxt').textContent='Danach öffnet sie sich mit eigenem Symbol, ohne Browserleiste und auch ohne Internet.'});
-$('instBtn').addEventListener('click',async()=>{if(!ask)return;ask.prompt();await ask.userChoice;ask=null;$('instBtn').hidden=true});
-addEventListener('appinstalled',()=>{$('inst').hidden=true});
+// In den Einstellungen steht der Knopf immer: Kann der Browser nicht selbst installieren, zeigt er die Anleitung
+const isInst=()=>{$('inst').hidden=true;$('instSet').hidden=true;$('instSetTxt').hidden=false;$('instSetTxt').textContent='Die App ist auf diesem Gerät installiert.'};
+async function install(){
+  const a=ask;if(!a){$('instSetTxt').textContent=$('instTxt').textContent;$('instSetTxt').hidden=false;return}
+  ask=null;$('instBtn').hidden=true;$('instTxt').textContent=manual;a.prompt();await a.userChoice;
+}
+$('instBtn').addEventListener('click',install);$('instSet').addEventListener('click',install);
+addEventListener('appinstalled',isInst);if(installed)isInst();
 
 if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
   let reg=null;
