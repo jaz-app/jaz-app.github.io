@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=19; // gleich wie in sw.js
+const VER=20; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -214,15 +214,17 @@ function drawRo(){
 }
 // Blöcke Start – Ende. Gespeichert wird wie immer: start, end und dazwischen die Pausen (s = Ende davor, e = nächster Start)
 function drawBlocks(){
-  // big = Pausenknopf zwischen Beschriftung und Zeitfeld: beim letzten Ende "Pause starten", beim Start danach "Pause beenden"
+  // big = Knopf zwischen Beschriftung und Zeitfeld. Üblich ist Arbeit, Pause, Arbeit, Feierabend:
+  // beim ersten Ende steht "Pause starten", beim Start danach "Pause beenden", bei jedem späteren Ende "Feierabend"
   const f=(id,lbl,v,at,now,big='',x='')=>`<div class="row"><label for="${id}">${lbl}</label>${big}<input class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" id="${id}" ${at} value="${esc(v)}">${now?`<button ${now} aria-label="${lbl} jetzt">Jetzt</button>`:''}${x}</div>`,n=D.pauses.length;
   let h=f('start','Start',D.start,'','data-now="start"');
   D.pauses.forEach((p,i)=>{
-    h+=f(`p${i}s`,'Ende / Pause',p.s,`data-p="${i}" data-k="s"`,`data-pn="${i}" data-k="s"`)
+    h+=f(`p${i}s`,'Ende / Pause',p.s,`data-p="${i}" data-k="s"`,`data-pn="${i}" data-k="s"`,i===n-1?`<button class="big" id="tStart" hidden>Timer starten<small>${PAUSE} min</small></button>`:'')
       +`<div class="gap"><span id="pl${i}" class="num">Pause</span><button class="x" data-del="${i}" aria-label="Start – Ende ${i+2} entfernen">✕</button></div><p class="perr" id="pe${i}" role="alert" hidden></p>`
       +f(`p${i}e`,'Start',p.e,`data-p="${i}" data-k="e"`,`data-pn="${i}" data-k="e"`,i===n-1?'<button class="big" id="pEnd" hidden>Pause beenden</button>':'');
   });
-  $('blocks').innerHTML=h+f('end','Ende / Pause',D.end,'','',`<button class="big" id="pBtn" hidden>Pause starten<small>Timer ${PAUSE} min</small></button>`,'<button class="x" id="clrEnd" aria-label="Ende löschen">✕</button>');
+  $('blocks').innerHTML=h+f('end',n?'Ende':'Ende / Pause',D.end,'','',n?'<button class="big" id="fBtn" hidden>Feierabend<small>aktuelle Zeit</small></button>':`<button class="big" id="pBtn" hidden>Pause starten<small>Timer ${PAUSE} min</small></button>`,'<button class="x" id="clrEnd" aria-label="Ende löschen">✕</button>');
+  $('below').innerHTML=n?`<button id="pBtn" hidden>Weitere Pause starten (${PAUSE} min)</button>`:'<button id="fBtn" hidden></button>';
 }
 function addBlock(){
   if(!D.start||!D.end){$('addMsg').textContent=`Trag zuerst ${D.start?'das Ende':'den Start'} ein, dann geht es mit dem nächsten Start weiter.`;$('addMsg').hidden=false;$(D.start?'end':'start').focus();return}
@@ -474,14 +476,14 @@ function drawTimer(){
     // Heute steht der Knopf immer da; geht er gerade nicht, steht darunter warum
     const why=!D.start?'Trag zuerst oben den Start ein, dann kannst du die Pause mit einem Druck starten.':!on?`Der Start ${D.start} passt nicht zur aktuellen Zeit, darum geht der Pausenknopf nicht.`
       :a!=null&&a>=PMIN?`Das Ende ${D.end} ist eingetragen. Für eine weitere Pause tippe auf „+ Weiterer Start – Ende“ und trag den neuen Start ein.`:'';
-    const day=on||V===today(),act=(b,s)=>{b.hidden=!s;b.parentNode.classList.toggle('act',s)},pe=$('pEnd');
+    const day=on||V===today(),act=(b,s)=>{b.hidden=!s;const p=b.parentNode;if(p.id!=='below'){p.classList.toggle('act',s);const j=p.querySelector('[data-pn]');if(j)j.hidden=s}},row=!!D.pauses.length,pe=$('pEnd');
     act($('pBtn'),day&&!f&&!(a!=null&&a>=PMIN));$('pBtn').disabled=!!why;
-    if(pe){act(pe,on&&!!f);pe.disabled=a<1;const j=pe.parentNode.querySelector('[data-pn]');j.hidden=!pe.hidden}
-    $('fBtn').hidden=!day||!!f;$('fBtn').textContent=D.end?'Ende löschen':'Feierabend jetzt';$('fBtn').disabled=!on&&!D.end;
+    if(pe){act(pe,on&&!!f);pe.disabled=a<1;act($('tStart'),on&&!!f&&!timer&&fresh)}
+    act($('fBtn'),day&&!f&&!(row&&D.end));if(!row)$('fBtn').textContent=D.end?'Ende löschen':'Feierabend jetzt';$('fBtn').disabled=!on&&!D.end;
     $('clrEnd').hidden=!$('fBtn').hidden||!D.end;
     $('tHelp').hidden=!day||!!f;
-    $('tHelp').textContent=why||(fresh?`Pause seit ${D.end}? „Pause starten“ lässt den Timer ab dieser Zeit laufen.`:`„Pause starten“ trägt die aktuelle Zeit ein und erinnert dich nach ${PMIN} Minuten mit einem Ton. Lass die App dafür offen. Ohne Timer tippst du die Uhrzeit einfach rechts ein.`);
-    $('pCtl').hidden=!on||!(f||back);$('tStart').hidden=!f||!!timer||!fresh;
+    $('tHelp').textContent=why||(row&&!D.end?`„Feierabend“ trägt die aktuelle Zeit ein. Oder tippe die Uhrzeit rechts ein.`:fresh?`Pause seit ${D.end}? „Pause starten“ lässt den Timer ab dieser Zeit laufen.`:`„Pause starten“ trägt die aktuelle Zeit ein und erinnert dich nach ${PMIN} Minuten mit einem Ton. Lass die App dafür offen. Ohne Timer tippst du die Uhrzeit einfach rechts ein.`);
+    $('pCtl').hidden=!on||!(f||back);
   }
   $('tBox').hidden=!timer;if(!timer)return;
   const now=Date.now(),ring=now>=timer.at,left=Math.ceil((timer.at-now)/1000)+(PAUSE-PMIN)*60;
@@ -502,8 +504,7 @@ function runTimer(){
   drawTimer();
 }
 setInterval(runTimer,1000);
-$('tStart').addEventListener('click',startTimer);
-$('fBtn').addEventListener('click',()=>{if(D.end)D.end='';else if(running())D.end=clk(nowM());else return;drawBlocks();touch()});
+function endBtn(){if(D.end)D.end='';else if(running())D.end=clk(nowM());else return;drawBlocks();touch()}
 $('pUndo').addEventListener('click',pauseUndo);
 $('pEdit').addEventListener('click',()=>{const f=$('p'+(D.pauses.length-1)+(openPause(D)?'s':'e'));if(f)f.focus()});
 $('tStop').addEventListener('click',stopTimer);
@@ -566,6 +567,8 @@ document.addEventListener('click',e=>{
   else if(ds.del!=null)delBlock(+ds.del)
   else if(b.id==='addP')addBlock()
   else if(b.id==='pBtn'||b.id==='pEnd')pauseBtn();
+  else if(b.id==='tStart')startTimer();
+  else if(b.id==='fBtn')endBtn();
   else if(b.id==='clrEnd'){D.end='';$('end').value='';touch()}
   else if(b.id==='delDay'){if(!armed){armed=true;b.textContent='Wirklich löschen?'}else{put('days/'+V,null);ro=cur==='day';load()}}
   else if(ds.rdel!=null){S.rules.splice(+ds.rdel,1);drawRules();saveCfg()}
