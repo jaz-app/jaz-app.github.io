@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=13; // gleich wie in sw.js
+const VER=14; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -467,7 +467,7 @@ $('bkLoad').addEventListener('click',()=>$('bkFile').click());
 $('bkFile').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)pick(f)});
 $('bkYes').addEventListener('click',restore);
 $('bkNo').addEventListener('click',()=>{incoming=null;$('bkAsk').hidden=true;$('bkMsg').hidden=true});
-$('netBtn').addEventListener('click',()=>location.reload());
+$('netBtn').addEventListener('click',()=>reload());
 
 const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
@@ -498,9 +498,17 @@ if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
   navigator.serviceWorker.addEventListener('controllerchange',()=>{
     if(!had||broken)return;
     // Direkt nach dem Öffnen von selbst neu laden, sonst nur fragen, damit niemand beim Tippen unterbrochen wird
-    if(performance.now()<15000&&!typing()&&cur==null&&$('saldo').value==='')location.reload();else note('Eine neue Version ist da.',true);
+    if(performance.now()<15000&&!typing()&&cur==null&&$('saldo').value==='')reload();else note('Eine neue Version ist da.',true);
   });
 }
+/* ---------- Startbild ---------- */
+// Kurz beim Öffnen, Antippen überspringt es. Lädt sich die App für eine neue Version selbst neu, kommt es nicht nochmals
+{
+  const s=$('splash'),weg=()=>{s.classList.add('out');setTimeout(()=>s.remove(),400)};
+  let again=false;try{again=!!sessionStorage.getItem('jaz-neu');sessionStorage.removeItem('jaz-neu')}catch(e){}
+  if(again)s.remove();else{s.addEventListener('click',weg);setTimeout(weg,1400)}
+}
+function reload(){try{sessionStorage.setItem('jaz-neu','1')}catch(e){}location.reload()}
 $('ver').textContent='Version '+VER;
 boot();
 }
