@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=21; // gleich wie in sw.js
+const VER=22; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -86,7 +86,7 @@ function workDay(){
 function boot(){
   read();readCfg();ready=true;
   V=workDay();M=V.slice(0,7);
-  readTimer();$('sync').textContent='';load();backupInfo();
+  readTimer();readHist();$('sync').textContent='';load();backupInfo();
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 }
 // Änderungen aus einem zweiten Fenster übernehmen, aber nie ein Feld umbauen, in dem gerade getippt wird
@@ -191,12 +191,47 @@ function load(){
   armed=false;$('delDay').textContent='Tag löschen';
   drawBlocks();fillCfg();compute();
 }
-function touch(){
+function touch(cfg){ // cfg = nur Soll oder Regeln geändert, kein eigener Schritt
   $('addMsg').hidden=true;
-  const empty=!D.extra&&!D.noPause&&!hasTimes(D);
-  if(!empty)put('days/'+V,D);else if(stored(V))put('days/'+V,null);
+  const was=stored(V),empty=!D.extra&&!D.noPause&&!hasTimes(D);
+  if(!empty)put('days/'+V,D);else if(was)put('days/'+V,null);
+  if(!cfg)record(was);
   seen=JSON.stringify(stored(V));compute();
 }
+
+/* ---------- Rückgängig und Wiederherstellen ---------- */
+// Jede Änderung am Tag ist ein Schritt, in beide Richtungen. Bleibt auch nach einem Neustart erhalten.
+// hist = {k: Tag, u: Schritte zurück, r: Schritte vor, s: Zeiten nach dem letzten Schritt}; ein Schritt ist {d: Tag oder null, t: Timer lief}
+let hist=null,uText='';
+const sig=d=>d?JSON.stringify([d.start,d.end,d.pauses,!!d.extra,!!d.noPause]):'';
+const myHist=()=>hist&&hist.k===V&&hist.s===sig(stored(V))?hist:null; // von anderswo geändert (Sicherung, zweites Fenster): ungültig
+const saveHist=()=>{try{localStorage.setItem('jaz-undo',JSON.stringify(hist))}catch(e){}};
+const step=d=>({d:d?clone(d):null,t:!!timer&&timer.k===V});
+function record(was){
+  const now=sig(stored(V));if(sig(was)===now)return;
+  if(!hist||hist.k!==V||hist.s!==sig(was))hist={k:V,u:[],r:[],s:''};
+  hist.u.push(step(was));if(hist.u.length>50)hist.u.shift();
+  hist.r=[];hist.s=now;uText='';saveHist();
+}
+function moveHist(from,to,text){
+  const h=myHist();if(!h||!h[from].length)return;
+  const x=h[from].pop(),cur=stored(V);h[to].push(step(cur));
+  // Nur die Zeiten zurückholen, Soll und Regeln bleiben wie jetzt eingestellt
+  let d=x.d&&clean({std8:true,blk:true,days:{[V]:x.d}}).days[V]||null;
+  if(d&&cur&&!!d.extra===!!cur.extra)d={...d,soll:cur.soll,basis:cur.basis,rules:cur.rules};
+  put('days/'+V,d);h.s=sig(stored(V));uText=text;noAsk='';saveHist();load();
+  if(x.t)startTimer();
+}
+function drawHist(){
+  const h=myHist(),b=!!(h&&h.u.length),f=!!(h&&h.r.length),lock=locked(V,D);
+  // Im reinen Lesen nur anbieten, wenn der Tag gerade gelöscht wurde
+  $(ro||lock?'uElse':'uHere').append($('uRow'));$('uRow').hidden=!(b||f)||ro&&!!stored(V);
+  $('uBack').disabled=!b;$('uFwd').disabled=!f;
+  const m=h?uText:'';$('uMsg').hidden=!m;if($('uMsg').textContent!==m)$('uMsg').textContent=m;
+}
+function readHist(){try{const h=JSON.parse(localStorage.getItem('jaz-undo'));if(h&&isDay(String(h.k))&&Array.isArray(h.u)&&Array.isArray(h.r)&&typeof h.s==='string'&&[...h.u,...h.r].every(x=>x&&typeof x==='object'))hist=h}catch(e){}}
+$('uBack').addEventListener('click',()=>moveHist('u','r','Letzte Änderung zurückgenommen. „Wiederherstellen“ holt sie zurück.'));
+$('uFwd').addEventListener('click',()=>moveHist('r','u','Änderung wiederhergestellt.'));
 function go(k){
   if(!ready||!isDay(k))return;
   V=k;M=k.slice(0,7);ro=cur==='day';if(ro)history.replaceState({p:'day',k},'');
@@ -257,7 +292,7 @@ function setSoll(v){
 }
 function saveCfg(){
   put('config/settings',S);
-  if(V===today()){D.basis=S.basis;D.rules=clone(S.rules);if(stored(V))touch()}
+  if(V===today()){D.basis=S.basis;D.rules=clone(S.rules);if(stored(V))touch(true)}
   else{const d=stored(today());if(d)put('days/'+today(),{...d,basis:S.basis,rules:S.rules})}
   drawDef();
   compute();
@@ -273,7 +308,7 @@ function compute(){
   $('endHelp').textContent=L?'Der Start genügt. Das Ende brauchst du nur bei einem Unterbruch oder wenn du fertig bist.':'Das letzte Ende geht auch im Voraus als Plan. Der Tag zählt zum JAZ, sobald diese Zeit vorbei ist.';
   if(!ready||!D)return;
   $('delDay').hidden=!stored(V);
-  drawTimer();drawRo();drawDay(isT);drawMonth();drawSaldo();
+  drawTimer();drawRo();drawHist();drawDay(isT);drawMonth();drawSaldo();
   const b=balance(shift(T,1)),el=$('jazNow');
   el.textContent=sg(b);el.className='num '+cls(b);
   const td=stored(T),r=td&&result(T,td);
@@ -449,23 +484,16 @@ function setTimer(from,age){
 function startTimer(){const from=openPause(D),age=from?since(V,D,from):null;if(age!=null&&age>=0&&age<PMIN)setTimer(from,age);drawTimer()}
 const running=()=>{const a=D?since(V,D,D.start):null;return a!=null&&a>=0&&(a<960||V===today())}; // läuft der angezeigte Arbeitstag gerade?
 let noAsk=''; // Pause, für die der Timer abgelehnt oder ausgeschaltet wurde
-let undoP=null; // letzter Druck auf den Pausenknopf: {k, n: Anzahl Pausen, end: Ende davor, back: Pause wurde beendet}
 function pauseBtn(){
   if(!running())return;
-  if(openPause(D)){D.pauses.at(-1).e=clk(nowM());undoP={k:V,n:D.pauses.length,back:true,t:!!timer}}
+  if(openPause(D)){D.pauses.at(-1).e=clk(nowM());}
   else{
     // Ein eben eingetragenes Ende ist der Pausenbeginn. Ein geplantes Feierabend-Ende bleibt stehen, ausser es läge mitten in der Pause
-    const a=since(V,D,D.end),done=a!=null&&a>=0,end=D.end;if(done&&a>=PMIN)return;
-    delete D.noPause;D.pauses.push({s:done?end:clk(nowM()),e:''});if(done||a>-60)D.end='';
-    undoP={k:V,n:D.pauses.length,end};noAsk='';
+    const a=since(V,D,D.end),done=a!=null&&a>=0;if(done&&a>=PMIN)return;
+    delete D.noPause;D.pauses.push({s:done?D.end:clk(nowM()),e:''});if(done||a>-60)D.end='';
+    noAsk='';
   }
   drawBlocks();touch();
-}
-function pauseUndo(){
-  const u=undoP&&undoP.k===V&&undoP.n===D.pauses.length?undoP:null;undoP=null;
-  if(openPause(D)){D.pauses.pop();if(u&&u.end!=null)D.end=u.end}
-  else if(u&&u.back){D.pauses.at(-1).e=''}
-  drawBlocks();touch();if(u&&u.back&&u.t)startTimer();
 }
 function drawTimer(){
   if(timer){
@@ -477,7 +505,7 @@ function drawTimer(){
     }
   }
   if(D){
-    const on=running(),f=openPause(D),a=since(V,D,f||D.end),fresh=a!=null&&a>=0&&a<PMIN,back=!f&&undoP&&undoP.back&&undoP.k===V&&undoP.n===D.pauses.length;
+    const on=running(),f=openPause(D),a=since(V,D,f||D.end),fresh=a!=null&&a>=0&&a<PMIN;
     // Heute steht der Knopf immer da; geht er gerade nicht, steht darunter warum
     const why=!D.start?'Trag zuerst oben den Start ein, dann kannst du die Pause mit einem Druck starten.':!on?`Der Start ${D.start} passt nicht zur aktuellen Zeit, darum geht der Pausenknopf nicht.`
       :a!=null&&a>=PMIN?`Das Ende ${D.end} ist eingetragen. Für eine weitere Pause tippe auf „+ Weiterer Start – Ende“ und trag den neuen Start ein.`:'';
@@ -496,7 +524,7 @@ function drawTimer(){
     $('tLate').hidden=!ask||noAsk!==key;$('eDel').hidden=!D.end;
     $('tHelp').hidden=!day||!!f;
     $('tHelp').textContent=why||(row?'Die Knöpfe tragen die aktuelle Zeit ein. Oder tippe die Uhrzeit rechts ein.':`„Pause beginnt“ trägt ${fresh?D.end:'die aktuelle Zeit'} ein und fragt dich, ob du den ${PAUSE}-Minuten-Timer willst. Oder tippe die Uhrzeit rechts ein.`);
-    $('pCtl').hidden=!on||!(f||back);
+    $('pCtl').hidden=!on||!row;
   }
   const tb=$('tBox');if(!tb)return; // steht in der Zeile der letzten Pause
   const show=!!timer&&timer.k===V;tb.hidden=!show;tb.parentNode.classList.toggle('run',show);tb.nextElementSibling.hidden=show;if(!show){tb.parentNode.classList.remove('ring');return}
@@ -520,9 +548,8 @@ function runTimer(){
 setInterval(runTimer,1000);
 function endBtn(){if(!running())return;D.end=clk(nowM());drawBlocks();touch()}
 function endPause(){if(openPause(D))pauseBtn();else{D.pauses.at(-1).e=clk(nowM());drawBlocks();touch()}}
-$('pUndo').addEventListener('click',pauseUndo);
 $('pEdit').addEventListener('click',()=>{const f=$('p'+(D.pauses.length-1)+(openPause(D)?'s':'e'));if(f)f.focus()});
-document.addEventListener('click',e=>{if(timer&&sndOff&&!e.target.closest('#tStart,#tLate,#tStop,#pBtn,#pEnd,#pUndo')&&Date.now()<timer.at+RING*1000)play()});
+document.addEventListener('click',e=>{if(timer&&sndOff&&!e.target.closest('#tStart,#tLate,#tStop,#pBtn,#pEnd,#uBack,#uFwd')&&Date.now()<timer.at+RING*1000)play()});
 function readTimer(){try{const t=JSON.parse(localStorage.getItem('jaz-timer'));if(t&&isDay(String(t.k))&&okT(t.from)&&Number.isFinite(t.at)&&Date.now()-t.at<36e5)timer={k:t.k,from:t.from,at:t.at,rang:!!t.rang}}catch(e){}}
 
 /* ---------- Eingaben ---------- */
@@ -589,7 +616,7 @@ document.addEventListener('click',e=>{
   else if(b.id==='tStart'||b.id==='tLate')startTimer();
   else if(b.id==='fBtn')endBtn();
   else if(b.id==='eDel'){D.end='';$('end').value='';touch()}
-  else if(b.id==='delDay'){if(!armed){armed=true;b.textContent='Wirklich löschen?'}else{put('days/'+V,null);ro=cur==='day';load()}}
+  else if(b.id==='delDay'){if(!armed){armed=true;b.textContent='Wirklich löschen?'}else{const was=stored(V);put('days/'+V,null);record(was);uText='Tag gelöscht. „Rückgängig“ holt ihn zurück.';ro=cur==='day';load()}}
   else if(ds.rdel!=null){S.rules.splice(+ds.rdel,1);drawRules();saveCfg()}
   else if(b.id==='addR'){S.rules.push({h:'',p:''});drawRules();drawDef()}
   else if(b.id==='resetR'){S.rules=clone(DEF);S.basis='net';$('basis').value='net';setSoll('8:00');drawRules();saveCfg()}

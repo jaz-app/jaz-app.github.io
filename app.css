@@ -69,6 +69,7 @@ input.bad{border-color:var(--red);color:var(--neg);background:light-dark(#fdeaed
 #below button{width:100%;margin-bottom:8px}
 .row.act{grid-template-columns:3.4em minmax(0,1.3fr) minmax(0,1fr)}
 .row .big{min-height:52px;padding:2px 6px;line-height:1.2;background:var(--ink);color:var(--bg)}
+#uRow{margin-bottom:8px}#uRow button{flex:1 1 0;padding:0 6px;font-size:14px}#uRow button:disabled{color:var(--grey);border-color:var(--line);cursor:default}#uMsg{margin:6px 0 0}
 #eDel{width:100%;margin-bottom:8px}
 #tAsk{margin:0 0 8px;padding:10px 12px;border-inline-start:6px solid var(--red);background:var(--field)}
 #tAsk strong{display:block;margin-bottom:8px}
