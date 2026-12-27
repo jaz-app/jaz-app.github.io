@@ -35,7 +35,7 @@ header button[aria-expanded=true],header button.on{background:var(--ink);color:v
 .toBack{width:100%}
 header b{margin-inline-start:auto;font-size:20px;font-weight:800;font-stretch:112%}
 .nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:0}
-.nav strong{text-align:center;font-size:17px}
+.nav strong{grid-column:2;text-align:center;font-size:17px}
 .toMonth{width:100%;margin-top:8px}
 #today{width:100%;margin-top:8px}
 .hero{margin-top:28px;border-top:4px solid var(--ink);padding:10px 0 4px}
@@ -51,22 +51,16 @@ header b{margin-inline-start:auto;font-size:20px;font-weight:800;font-stretch:11
 .row label{font-weight:700;font-size:15px}
 .row button{padding:0 12px}
 .row input:last-child{grid-column:2/-1}
-.prow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;margin-bottom:8px}
-.prow .t{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
-.prow .t button{padding:0 8px;font-size:14px}
 .sub.neg{color:var(--neg);font-weight:600}
 input.bad{border-color:var(--red);color:var(--neg);background:light-dark(#fdeaed,#35121a)}
 .perr{color:var(--neg);font-size:14px;font-weight:600;margin:-2px 0 12px}
 .sub{font-size:13px;color:var(--grey);margin:-2px 0 6px}
 .add{width:100%;border-style:dashed;border-color:var(--grey);color:var(--grey);margin-bottom:14px}
-@media(max-width:460px){.prow{grid-template-columns:minmax(0,1fr) auto}.prow .t{grid-column:1}.prow .x{grid-column:2;grid-row:1/3}}
-
 .chk{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:700;cursor:pointer}
 .chk input{width:24px;height:24px;min-height:0;flex:none;accent-color:var(--red)}
 .cal button.off{background:transparent;color:var(--grey)}
-#noP{width:100%;margin-bottom:14px}
-#noP[aria-pressed=true]{background:var(--ink);color:var(--bg);margin-bottom:8px}
-#noPInfo{margin-bottom:14px}
+.lp{display:flex;justify-content:space-between;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line);font-size:20px;font-weight:700}
+.gap{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px;padding:2px 0 2px 12px;border-inline-start:4px solid var(--grey);font-weight:700;color:var(--grey)}
 .c.bad{border-inline-start:6px solid var(--red);background:light-dark(#fdeaed,#35121a);padding-inline:10px}
 .c.bad .tt{font-size:17px;line-height:1.25;color:var(--neg)}
 .c.bad .d{grid-column:2/4;color:var(--neg);font-weight:800}

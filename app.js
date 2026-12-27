@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=12; // gleich wie in sw.js
+const VER=13; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -23,8 +23,8 @@ const fmt=(k,o)=>dt(k).toLocaleDateString('de-CH',o);
 
 /* ---------- Speicher: nur auf diesem Gerät ---------- */
 const KEY='jaz-v1';
-const S0=()=>({mode:'tag',soll:'8:00',saldo:'',saldoDate:'',basis:'net',rules:clone(DEF)});
-let ready=false,broken=false,DB={std8:true,cfg:null,days:{}};
+const S0=()=>({light:false,mode:'tag',soll:'8:00',saldo:'',saldoDate:'',basis:'net',rules:clone(DEF)});
+let ready=false,broken=false,DB={std8:true,blk:true,cfg:null,days:{}};
 let cur=null,ro=false; // offene Seite: null = Hauptseite, 'day' = Tag aus der Monatsübersicht, sonst eine aus PAGES
 let S=S0(),V=today(),M=V.slice(0,7),D=null,seen='';
 // Tagarbeit: Sa/So sind gesperrt, bis der Einsatz für diesen Tag aktiviert ist oder schon Zeiten erfasst sind
@@ -45,13 +45,17 @@ const okDur=(s,d)=>typeof s==='string'&&dur(s)!=null?s.trim():d;
 const okBasis=b=>b==='gross'?'gross':'net';
 // Bis Version 7 war 8:24 voreingestellt. Daten ohne das Zeichen std8 stammen von dort: 8:24 wird einmalig zu 8:00.
 // Danach steht std8 dabei, ein bewusst eingestelltes 8:24 bleibt also stehen
+// Seit Version 13 sind Pausen die Lücken zwischen Start-Ende-Blöcken und müssen darum der Reihe nach stehen.
+// Ältere Daten (ohne das Zeichen blk) werden einmalig sortiert, spätere nicht, sonst würde ein Tippfehler still umgedeutet
+const inOrder=x=>{const a=tm(x.start),w=p=>(tm(p.s??'')-a+1440)%1440;if(a!=null&&x.pauses.every(p=>p.s))x.pauses.sort((p,q)=>w(p)-w(q))};
 function clean(o){
-  const r={std8:true,cfg:null,days:{}};if(!o||typeof o!=='object')return r;
+  const r={std8:true,blk:true,cfg:null,days:{}};if(!o||typeof o!=='object')return r;
   const okSoll=s=>{const v=okDur(s,'8:00');return o.std8!==true&&dur(v)===504?'8:00':v};
-  const c=o.cfg;if(c&&typeof c==='object')r.cfg={mode:c.mode==='schicht'?'schicht':'tag',soll:okSoll(c.soll),saldo:okDur(c.saldo,''),saldoDate:isDay(String(c.saldoDate))?c.saldoDate:'',basis:okBasis(c.basis),rules:okRules(c.rules)};
+  const c=o.cfg;if(c&&typeof c==='object')r.cfg={light:c.light===true,mode:c.mode==='schicht'?'schicht':'tag',soll:okSoll(c.soll),saldo:okDur(c.saldo,''),saldoDate:isDay(String(c.saldoDate))?c.saldoDate:'',basis:okBasis(c.basis),rules:okRules(c.rules)};
   for(const[k,d]of Object.entries(o.days&&typeof o.days==='object'?o.days:{})){
     if(!isDay(k)||!d||typeof d!=='object')continue;
     const x={start:okT(d.start),end:okT(d.end),pauses:(Array.isArray(d.pauses)?d.pauses:[]).slice(0,30).map(p=>({s:okT(p&&p.s),e:okT(p&&p.e)})),soll:okSoll(d.soll),basis:okBasis(d.basis),rules:okRules(d.rules)};
+    x.pauses=x.pauses.filter(p=>p.s||p.e);if(o.blk!==true)inOrder(x);
     if(d.extra===true)x.extra=true;
     if(d.noPause===true)x.noPause=true;
     if(x.extra||x.noPause||hasTimes(x))r.days[k]=x;
@@ -74,11 +78,14 @@ function put(path,v){
   write();
 }
 function readCfg(){S={...S0(),...(DB.cfg?clone(DB.cfg):{})}}
+// Schicht über Mitternacht: gestern offen und jünger als 16 h -> dort weiterfahren
+function workDay(){
+  const y=shift(today(),-1),yd=stored(y),ys=yd&&tm(yd.start);
+  return ys!=null&&!yd.end&&!stored(today())&&nowRel(y)-ys<960?y:today();
+}
 function boot(){
   read();readCfg();ready=true;
-  // Schicht über Mitternacht: gestern offen und jünger als 16 h -> dort weiterfahren
-  const y=shift(today(),-1),yd=stored(y),ys=yd&&tm(yd.start);
-  if(ys!=null&&!yd.end&&!stored(today())&&nowRel(y)-ys<960){V=y;M=V.slice(0,7)}
+  V=workDay();M=V.slice(0,7);
   $('sync').textContent='';load();backupInfo();
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 }
@@ -97,7 +104,7 @@ function backupInfo(){
   $('bkInfo').textContent=isDay(t)?'Letzte Sicherung: '+fmt(t,{day:'numeric',month:'long',year:'numeric'}):'Noch nie gesichert.';
 }
 async function backup(){
-  const txt=JSON.stringify({app:'jaz',v:1,std8:true,cfg:DB.cfg||S,days:DB.days},null,1),name='JAZ-Sicherung-'+today()+'.json',msg=$('bkMsg');
+  const txt=JSON.stringify({app:'jaz',v:1,std8:true,blk:true,cfg:DB.cfg||S,days:DB.days},null,1),name='JAZ-Sicherung-'+today()+'.json',msg=$('bkMsg');
   const done=()=>{try{localStorage.setItem('jaz-backup',today())}catch(e){}backupInfo()};
   msg.hidden=true;
   try{ // Handy: Teilen-Menü, damit die Datei an einen sicheren Ort kommt
@@ -111,7 +118,7 @@ async function pick(file){
   const msg=$('bkMsg');incoming=null;$('bkAsk').hidden=true;msg.hidden=false;
   let o=null;try{if(file.size<2e7)o=JSON.parse(await file.text())}catch(e){}
   if(!o||o.app!=='jaz'){msg.textContent='Das ist keine Sicherung dieser App. Wähle eine Datei namens „JAZ-Sicherung-…json“.';return}
-  incoming=clean(o);const ks=Object.keys(incoming.days),over=ks.filter(k=>stored(k)&&JSON.stringify(clean({std8:true,days:{[k]:stored(k)}}).days[k])!==JSON.stringify(incoming.days[k])).length;
+  incoming=clean(o);const ks=Object.keys(incoming.days),over=ks.filter(k=>stored(k)&&JSON.stringify(clean({std8:true,blk:true,days:{[k]:stored(k)}}).days[k])!==JSON.stringify(incoming.days[k])).length;
   msg.textContent=`Die Sicherung enthält ${nDays(ks.length)}. `+(over?`${nDays(over)} auf diesem Gerät ${over===1?'wird':'werden'} dabei überschrieben. `:'')+'JAZ-Stand und Einstellungen werden ersetzt.';
   $('bkAsk').hidden=false;
 }
@@ -134,27 +141,27 @@ function calc(st,end,P,R,basis){
 }
 // Überlappende Pausen zusammenlegen, damit keine Minute doppelt zählt
 const merge=P=>{const o=[];for(const p of [...P].sort((a,b)=>a.s-b.s)){const l=o[o.length-1];if(l&&p.s<=l.e)l.e=Math.max(l.e,p.e);else o.push({...p})}return o};
-// Unplausible Pausen: je Pause eine Fehlermeldung oder ''
+// Pause i liegt zwischen dem Ende von Block i und dem nächsten Start. Unplausible Zeiten: je Pause eine Fehlermeldung oder ''
 function pauseErrs(k,d){
   const st=tm(d.start),en=tm(d.end),L=pausesOf(d);if(st==null)return L.map(()=>'');
   const adj=m=>m==null?null:m<st?m+1440:m,end=adj(en),Q=L.map(p=>({s:adj(tm(p.s)),e:adj(tm(p.e))}));
   return Q.map((p,i)=>{
-    if(p.s==null)return p.e==null?'':'Der Beginn fehlt.';
-    if(end!=null?p.s>end:p.s-st>960)return p.s>=1440&&st<p.s-1440+720?`Die Pause beginnt vor deinem Arbeitsstart um ${clk(st)}.`:end!=null?`Die Pause beginnt nach deinem Arbeitsende um ${clk(end)}.`:'Die Pause liegt ausserhalb deiner Arbeitszeit.';
+    if(p.s==null)return p.e==null?'':'Das Ende davor fehlt.';
+    if(end!=null?p.s>end:p.s-st>960)return p.s>=1440&&st<p.s-1440+720?`Dieses Ende liegt vor deinem Start um ${clk(st)}.`:end!=null?`Dieses Ende liegt nach deinem letzten Ende um ${clk(end)}.`:'Dieses Ende liegt mehr als 16 Stunden nach deinem Start.';
     if(p.e==null){
-      if(Q.some((q,j)=>j!==i&&q.s!=null&&q.s>p.s))return'Das Ende fehlt, danach ist schon eine weitere Pause erfasst.';
-      return end!=null&&end<=nowRel(k)?'Das Ende fehlt, der Arbeitstag ist aber schon vorbei.':'';
+      if(Q.some((q,j)=>j!==i&&q.s!=null&&q.s>p.s))return'Der nächste Start fehlt, danach sind schon weitere Zeiten erfasst.';
+      return end!=null&&end<=nowRel(k)?'Der nächste Start fehlt, das letzte Ende ist aber schon vorbei.':'';
     }
-    if(p.e===p.s)return'Beginn und Ende sind gleich, die Pause dauert 0 Minuten.';
-    if(p.e<p.s)return'Das Ende liegt vor dem Beginn.';
-    if(end!=null&&p.e>end)return`Die Pause endet nach deinem Arbeitsende um ${clk(end)}.`;
-    const o=Q.findIndex((q,j)=>j<i&&q.s!=null&&q.e!=null&&p.s<q.e&&q.s<p.e);
-    return o>=0?`Überschneidet sich mit Pause ${o+1}.`:'';
+    if(p.e===p.s)return'Ende und nächster Start sind gleich, die Pause dauert 0 Minuten.';
+    if(p.e<p.s)return'Der nächste Start liegt vor diesem Ende.';
+    if(end!=null&&p.e>end)return`Der nächste Start liegt nach deinem letzten Ende um ${clk(end)}.`;
+    return Q.some((q,j)=>j<i&&q.e!=null&&q.e>p.s)?'Dieses Ende liegt vor dem Start davor.':'';
   });
 }
 function markPauses(E){
   E.forEach((m,i)=>{const p=$('pe'+i);if(!p)return;
     if(p.textContent!==m)p.textContent=m;p.hidden=!m;
+    const a=tm(D.pauses[i].s),z=tm(D.pauses[i].e);$('pl'+i).textContent=m||a==null||z==null?'Pause':'Pause '+hm((z-a+1440)%1440);
     for(const x of ['s','e']){const f=$('p'+i+x);f.classList.toggle('bad',!!m);if(m)f.setAttribute('aria-invalid','true');else f.removeAttribute('aria-invalid');f.setAttribute('aria-describedby','pe'+i)}
   });
 }
@@ -177,15 +184,16 @@ function balance(until){ // Stand nach allen abgeschlossenen Tagen vor "until"
 const counts=k=>!S.saldoDate||k>=S.saldoDate;
 
 /* ---------- Tag ---------- */
-const blank=()=>({start:'',pauses:[{s:'',e:''}],end:'',soll:S.soll,basis:S.basis,rules:clone(S.rules)});
+const blank=()=>({start:'',pauses:[],end:'',soll:S.soll,basis:S.basis,rules:clone(S.rules)});
 function load(){
   const d=stored(V);seen=JSON.stringify(d);
-  D=d?{...blank(),...clone(d)}:blank();delete D.t;if(!Array.isArray(D.pauses)||!D.pauses.length)D.pauses=[{s:'',e:''}];
-  $('start').value=D.start;$('end').value=D.end;
+  D=d?{...blank(),...clone(d)}:blank();delete D.t;
+  D.pauses=D.noPause?[]:(D.pauses||[]).filter(p=>p.s||p.e); // früher "Keine Pause gestempelt" = heute ein einziger Block
   armed=false;$('delDay').textContent='Tag löschen';
-  drawPauses();fillCfg();compute();
+  drawBlocks();fillCfg();compute();
 }
 function touch(){
+  $('addMsg').hidden=true;
   const empty=!D.extra&&!D.noPause&&!hasTimes(D);
   if(!empty)put('days/'+V,D);else if(stored(V))put('days/'+V,null);
   seen=JSON.stringify(stored(V));compute();
@@ -201,19 +209,34 @@ function drawRo(){
   $('ro').hidden=!ro;$('edit').hidden=ro;$('edDone').hidden=!day;$('back1').hidden=!day;$('back2').hidden=!day||ro;
   if(!ro)return;
   const row=(n,v,sub,bad)=>`<div${bad?' class="neg"':''}><dt>${n}</dt><dd>${esc(v)}${sub?`<small>${esc(sub)}</small>`:''}</dd></div>`,E=pauseErrs(V,D);
-  const P=D.noPause?[row('Pause','Keine gestempelt')]:D.pauses.map((p,i)=>p.s||p.e?row('Pause',(p.s||'?')+' – '+(p.e||'?'),E[i],!!E[i]):'');
-  $('roList').innerHTML=(D.extra?row('Einsatz','Aussergewöhnlich'):'')+(hasTimes(D)||D.noPause?row('Start',D.start||'–')+P.join('')+row('Ende',D.end||'–'):D.extra?'':'<p class="empty">Nichts erfasst.</p>');
+  const t=v=>v||'?',B=D.pauses.map((p,i)=>row('Arbeit',t(i?D.pauses[i-1].e:D.start)+' – '+t(p.s))+row('Pause',p.s&&p.e&&!E[i]?hm((tm(p.e)-tm(p.s)+1440)%1440):'?',E[i],!!E[i])).join(''),l=D.pauses.length;
+  $('roList').innerHTML=(D.extra?row('Einsatz','Aussergewöhnlich'):'')+(hasTimes(D)||D.noPause?B+row('Arbeit',t(l?D.pauses[l-1].e:D.start)+' – '+t(D.end)):D.extra?'':'<p class="empty">Nichts erfasst.</p>');
 }
-function drawPauses(){
-  $('pauses').innerHTML=D.pauses.map((p,i)=>`<div class="prow">
-    <div class="t"><input type="time" id="p${i}s" aria-label="Pause ${i+1} Beginn" data-p="${i}" data-k="s" value="${esc(p.s)}"><button data-pn="${i}" data-k="s">Jetzt</button></div>
-    <div class="t"><input type="time" id="p${i}e" aria-label="Pause ${i+1} Ende" data-p="${i}" data-k="e" value="${esc(p.e)}"><button data-pn="${i}" data-k="e">Jetzt</button></div>
-    <button class="x" data-del="${i}" aria-label="Pause ${i+1} löschen">✕</button></div><p class="perr" id="pe${i}" role="alert" hidden></p>`).join('');
+// Blöcke Start – Ende. Gespeichert wird wie immer: start, end und dazwischen die Pausen (s = Ende davor, e = nächster Start)
+function drawBlocks(){
+  const f=(id,lbl,v,at,now,x='')=>`<div class="row"><label for="${id}">${lbl}</label><input type="time" id="${id}" ${at} value="${esc(v)}"><button ${now} aria-label="${lbl} jetzt">Jetzt</button>${x}</div>`;
+  let h=f('start','Start',D.start,'','data-now="start"');
+  D.pauses.forEach((p,i)=>{
+    h+=f(`p${i}s`,'Ende',p.s,`data-p="${i}" data-k="s"`,`data-pn="${i}" data-k="s"`)
+      +`<div class="gap"><span id="pl${i}" class="num">Pause</span><button class="x" data-del="${i}" aria-label="Start – Ende ${i+2} entfernen">✕</button></div><p class="perr" id="pe${i}" role="alert" hidden></p>`
+      +f(`p${i}e`,'Start',p.e,`data-p="${i}" data-k="e"`,`data-pn="${i}" data-k="e"`);
+  });
+  $('blocks').innerHTML=h+f('end','Ende',D.end,'','data-now="end"','<button class="x" id="clrEnd" aria-label="Ende löschen">✕</button>');
+}
+function addBlock(){
+  if(!D.start||!D.end){$('addMsg').textContent=`Trag zuerst ${D.start?'das Ende':'den Start'} ein, dann geht es mit dem nächsten Start weiter.`;$('addMsg').hidden=false;$(D.start?'end':'start').focus();return}
+  delete D.noPause;D.pauses.push({s:D.end,e:''});D.end='';drawBlocks();touch();
+}
+// Block nach Pause i entfernen: Das Ende davor bleibt stehen
+function delBlock(i){
+  const p=D.pauses[i],n=D.pauses[i+1];
+  if(n){p.e=n.e;D.pauses.splice(i+1,1)}else{D.end=p.s;D.pauses.pop()}
+  drawBlocks();touch();
 }
 function drawRules(){
   $('rules').innerHTML=S.rules.map((r,i)=>`<div class="rr"><span>über</span><input id="r${i}h" aria-label="Schwelle Regel ${i+1}" data-r="${i}" data-k="h" value="${esc(r.h)}"><span>h →</span><input id="r${i}p" aria-label="Pause Regel ${i+1} in Minuten" type="number" inputmode="numeric" data-r="${i}" data-k="p" value="${esc(r.p)}"><span>min</span><button class="x" data-rdel="${i}" aria-label="Regel ${i+1} löschen">✕</button></div>`).join('');
 }
-function fillCfg(){$('mode').value=S.mode;$('soll').value=S.soll;$('basis').value=S.basis;drawRules();drawDef()}
+function fillCfg(){$('view').value=S.light?'light':'full';$('mode').value=S.mode;$('soll').value=S.soll;$('basis').value=S.basis;drawRules();drawDef()}
 // Default = Soll 8:00, Pausenregeln und Schwelle nach Arbeitsgesetz; der Knopf erscheint nur, wenn etwas davon abweicht
 function drawDef(){
   const n=r=>JSON.stringify(rulesOf({rules:r})),ok=S.basis==='net'&&dur(S.soll)===480&&S.rules.length===DEF.length&&n(S.rules)===n(DEF);
@@ -237,6 +260,9 @@ function compute(){
   const T=today(),isT=V===T;
   $('dateLbl').textContent=fmt(V,{weekday:'short',day:'numeric',month:'long',year:V.slice(0,4)===T.slice(0,4)?undefined:'numeric'});
   $('today').hidden=isT;
+  const L=S.light;for(const i of ['monBtn','jazBtn','jazCell','dPrev','dNext'])$(i).hidden=L;
+  $('candH').textContent=L?'Pausenzeiten':'Mögliche Endzeiten';$('colA').textContent=L?'Arbeitsende':'Ende';$('colB').textContent=L?'Pause':'JAZ + / −';
+  $('endHelp').textContent=L?'Der Start genügt. Das Ende brauchst du nur bei einem Unterbruch oder wenn du fertig bist.':'Das letzte Ende geht auch im Voraus als Plan. Der Tag zählt zum JAZ, sobald diese Zeit vorbei ist.';
   if(!ready||!D)return;
   $('delDay').hidden=!stored(V);
   drawRo();drawDay(isT);drawMonth();drawSaldo();
@@ -254,16 +280,15 @@ function drawDay(isT){
   const stat=(n,p,j)=>{$('sNet').textContent=n;$('sPause').textContent=p;$('sJaz').textContent=j==null?'–':sg(j);$('sJaz').className='num '+(j==null?'':cls(j))};
   const E=pauseErrs(V,D),bad=E.some(Boolean);markPauses(E);
   $('candSec').hidden=fin||bad||st==null;
-  const np=!!D.noPause;for(const i of ['pHelp','pauses','addP'])$(i).hidden=np;$('noPInfo').hidden=!np;$('noP').setAttribute('aria-pressed',np);
   const lock=locked(V,D),we=S.mode==='tag'&&isWE(V),x=$('extra');
   $('weBox').hidden=!we;$('formBody').hidden=lock;x.checked=!lock;x.disabled=hasTimes(D);
   $('weLbl').textContent='Aussergewöhnlicher Einsatz am '+fmt(V,{weekday:'long'});
   $('weSub').textContent=lock?'Bei Tagarbeit ist das Wochenende frei. Aktiviere das nur, wenn du an diesem Tag gearbeitet hast.':hasTimes(D)?'Zum Ausschalten zuerst den Tag löschen.':'Aktiviert. Das Soll ist 0:00, die ganze Zeit zählt als Plus.';
   if(st==null){$('bigEnd').textContent='–:–';stat('–','–',null);hint.textContent=lock?'Wochenende, kein Arbeitstag.':isT?'Trag deine Startzeit ein.':'Für diesen Tag ist nichts erfasst.';return}
-  if(bad){$('bigEnd').textContent='–:–';stat('–','–',null);hint.className='neg';hint.textContent='Korrigiere die rot markierte Pause. Vorher lässt sich nichts berechnen, und der Tag zählt nicht zum JAZ.';return}
+  if(bad){$('bigEnd').textContent='–:–';stat('–','–',null);hint.className='neg';hint.textContent='Korrigiere die rot markierten Zeiten. Vorher lässt sich nichts berechnen'+(S.light?'.':', und der Tag zählt nicht zum JAZ.');return}
   if(fin){
     $('bigEnd').textContent=clk(tm(D.end));stat(hm(res.net),hm(res.pz+res.ded),res.diff);
-    hint.textContent=(res.ded?`Davon ${res.ded} min automatischer Pausenabzug. `:'')+(cnt?`JAZ nach diesem Tag: ${sg(before+res.diff)}.`:'Liegt vor deinem zuletzt eingetragenen JAZ-Stand und zählt nicht dazu.');return;
+    hint.textContent=(res.ded?`Davon ${res.ded} min automatischer Pausenabzug. `:'')+(S.light?'':cnt?`JAZ nach diesem Tag: ${sg(before+res.diff)}.`:'Liegt vor deinem zuletzt eingetragenen JAZ-Stand und zählt nicht dazu.');return;
   }
   const adj=m=>m==null?null:(m<st?m+1440:m);
   const now=nowRel(V),live=now>=st&&now-st<=960;
@@ -300,7 +325,12 @@ function drawDay(isT){
   $('diffInfo').textContent=`Plus oder Minus gegenüber deinem Soll von ${hm(soll)} h. Rot ist die feste Grenze ohne Puffer, schwarz deine Zeit mit 5 min Puffer.`;
   const badRow=c=>`<div class="c bad"><div class="tt num">${clk(c.t)}<br>– ${clk(c.to)}</div><div class="d">Sinnlos: Du verlierst Zeit für nichts!</div>
     <div class="m num">Ab ${clk(c.t)} werden ${C[c.t].pz+C[c.t].ded} statt ${C[c.t-1].pz+C[c.t-1].ded} min Pause abgezogen. Bis ${clk(c.to)} bekommst du nicht mehr als um ${clk(c.t-1)} (Arbeit ${hm(C[c.t-1].net)}).</div>${c.ok==null?'':`<div class="m num ok">Wieder sinnvoll ab ${clk(c.ok)}: ${c.ok-c.t+1} min länger da, ${C[c.ok].net-C[c.t-1].net} min gutgeschrieben.</div>`}</div>`;
-  $('cands').innerHTML=merged.map(c=>c.to?badRow(c):row(c.t,c.label,c.kind,c.lim)).join('');
+  if(S.light){ // nur: wie viel Pause weggeht, je nach Arbeitsende
+    const J=[],pz=m=>{const n=C[m].pz+C[m].ded;return n?n+' min':'keine'},li=(a,b)=>`<div class="lp num"><span>${a}</span><strong>${b}</strong></div>`;
+    for(let m=lo+1;m<=hi;m++)if(C[m].ded>C[m-1].ded)J.push(m);
+    $('diffInfo').textContent='So viel Pause wird abgezogen, je nachdem, wann du aufhörst.';
+    $('cands').innerHTML=li(J.length?'bis '+clk(J[0]-1):'egal wann',pz(lo))+J.map(m=>li('ab '+clk(m),pz(m))).join('');
+  }else $('cands').innerHTML=merged.map(c=>c.to?badRow(c):row(c.t,c.label,c.kind,c.lim)).join('');
   const pe=adj(tm(D.end));
   const se=merged.find(c=>c.kind==='main');
   // Die Werte darunter gehören immer zur grossen Zeit: geplantes Ende, sonst Ende bei Sollzeit. Nur während der Arbeit zeigen sie den Stand bis jetzt
@@ -310,7 +340,7 @@ function drawDay(isT){
   if(!plan&&live){$('lNet').textContent='Effektiv bisher';$('lJaz').textContent='JAZ bis jetzt'}
   const c=at==null?null:K(st,at);
   if(c)stat(hm(c.net),hm(c.pz+c.ded),c.net-soll);else stat('–','–',null);
-  hint.textContent=plan&&!running?(c.ded?`Davon ${c.ded} min automatischer Pausenabzug. `:'')+'Zählt zum JAZ, sobald das Ende vorbei ist.':now>=st&&!live?`${res.why}: Trag es nach, damit der Tag zum JAZ zählt.`:running?'Pause läuft: Endzeiten gelten, wenn du jetzt zurückkommst.':D.noPause||D.pauses.some(p=>p.s)?'':'Noch keine Pause erfasst: Endzeiten rechnen mit automatischem Abzug.';
+  hint.textContent=plan&&!running?(c.ded?`Davon ${c.ded} min automatischer Pausenabzug. `:'')+(S.light?'':'Zählt zum JAZ, sobald das Ende vorbei ist.'):now>=st&&!live?`${res.why}: Trag es nach${S.light?'':', damit der Tag zum JAZ zählt'}.`:running?'Pause läuft: Endzeiten gelten, wenn du jetzt zurückkommst.':D.noPause||D.pauses.some(p=>p.s)?'':'Noch keine Pause erfasst: Endzeiten rechnen mit automatischem Abzug.';
 }
 
 /* ---------- Monat und Verlauf ---------- */
@@ -370,9 +400,11 @@ for(const v in PAGES)$(PAGES[v]).addEventListener('click',()=>{
 });
 for(const b of ['monBack','jazBack','setBack'])$(b).addEventListener('click',()=>history.back());
 addEventListener('popstate',e=>{
-  const s=e.state||{};cur=s.p==='day'||Object.hasOwn(PAGES,s.p||'')?s.p:null;showPage();
+  const s=e.state||{};cur=s.p==='day'||Object.hasOwn(PAGES,s.p||'')?s.p:null;
+  if(S.light&&cur&&cur!=='vSet'){cur=null;history.replaceState(null,'')} // Light kennt nur die Hauptseite
+  showPage();
   if(cur==='day')go(s.k);
-  else if(cur==null){const h=s.home||today();if(V!==h||ro)go(h);else compute()}
+  else if(cur==null){const h=S.light?workDay():s.home||today();if(V!==h||ro)go(h);else compute()}
   scrollTo(0,s.y||0);
 });
 if(history.state)history.replaceState(null,''); // nach Neuladen startet die Hauptseite
@@ -390,6 +422,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   if(!ready)return;const t=e.target,ds=t.dataset;
   if(t.id==='soll'){const v=dur(t.value);if(v==null||v<0){t.value=S.soll;return}setSoll(hm(v));saveCfg()}
+  else if(t.id==='view'){S.light=t.value==='light';saveCfg()}
   else if(t.id==='mode'){S.mode=t.value==='schicht'?'schicht':'tag';saveCfg()}
   else if(t.id==='extra'){D.extra=t.checked;if(!D.extra)delete D.extra;D.soll=D.extra?'0:00':S.soll;touch()}
   else if(t.id==='basis'){S.basis=t.value;saveCfg()}
@@ -408,10 +441,9 @@ document.addEventListener('click',e=>{
   else if(b.id==='mPrev')month(-1);
   else if(b.id==='mNext')month(1);
   else if(ds.now){D[ds.now]=n;$(ds.now).value=n;touch()}
-  else if(ds.pn!=null){D.pauses[+ds.pn][ds.k]=n;drawPauses();touch()}
-  else if(ds.del!=null){D.pauses.splice(+ds.del,1);if(!D.pauses.length)D.pauses.push({s:'',e:''});drawPauses();touch()}
-  else if(b.id==='noP'){if(D.noPause)delete D.noPause;else D.noPause=true;touch()}
-  else if(b.id==='addP'){D.pauses.push({s:'',e:''});drawPauses()}
+  else if(ds.pn!=null){D.pauses[+ds.pn][ds.k]=n;drawBlocks();touch()}
+  else if(ds.del!=null)delBlock(+ds.del)
+  else if(b.id==='addP')addBlock()
   else if(b.id==='clrEnd'){D.end='';$('end').value='';touch()}
   else if(b.id==='delDay'){if(!armed){armed=true;b.textContent='Wirklich löschen?'}else{put('days/'+V,null);ro=cur==='day';load()}}
   else if(ds.rdel!=null){S.rules.splice(+ds.rdel,1);drawRules();saveCfg()}

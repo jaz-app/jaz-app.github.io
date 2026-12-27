@@ -34,14 +34,11 @@
   <div id="edit">
   <div id="weBox" hidden><label class="chk" for="extra"><input type="checkbox" id="extra" aria-describedby="weSub"><span id="weLbl"></span></label><p class="sub" id="weSub"></p></div>
   <div id="formBody">
-  <div class="row"><label for="start">Start</label><input type="time" id="start"><button data-now="start">Jetzt</button></div>
-  <div class="sub" id="pHelp">Pausen: Beginn – Ende (Ende leer = Pause läuft)</div>
-  <div id="pauses"></div>
-  <button class="add" id="addP">+ Pause</button>
-  <button id="noP" aria-pressed="false" aria-describedby="noPInfo">Keine Pause gestempelt</button>
-  <div class="sub" id="noPInfo" hidden>Es wird nur die Pflichtpause abgezogen. Nochmals tippen, um doch eine Pause zu erfassen.</div>
-  <div class="row"><label for="end">Ende</label><input type="time" id="end"><button data-now="end">Jetzt</button><button class="x" id="clrEnd" aria-label="Ende löschen">✕</button></div>
-  <div class="sub">Auch im Voraus als Plan. Der Tag zählt zum JAZ, sobald diese Zeit vorbei ist.</div>
+  <div id="blocks"></div>
+  <button class="add" id="addP">+ Weiterer Start – Ende</button>
+  <p class="perr" id="addMsg" role="alert" hidden></p>
+  <div class="sub" id="pHelp">Arbeit unterbrochen? Füge einen weiteren Start hinzu, die Zeit dazwischen zählt als Pause. Ohne Unterbruch wird nur die Pflichtpause abgezogen.</div>
+  <div class="sub" id="endHelp"></div>
   </div>
   <div class="btns"><button id="edDone" hidden>Fertig</button><button class="x" id="delDay" hidden>Tag löschen</button></div>
   </div>
@@ -54,15 +51,15 @@
   <div class="stats">
     <div><span id="lNet">Effektiv bisher</span><strong id="sNet" class="num">–</strong></div>
     <div>Pause gesamt<strong id="sPause" class="num">–</strong></div>
-    <div><span id="lJaz">JAZ heute</span><strong id="sJaz" class="num">–</strong></div>
+    <div id="jazCell"><span id="lJaz">JAZ heute</span><strong id="sJaz" class="num">–</strong></div>
   </div>
   <p id="hint"></p>
 </div>
 
 <section id="candSec">
-  <h2>Mögliche Endzeiten</h2>
+  <h2 id="candH"></h2>
   <p class="sub" id="diffInfo"></p>
-  <div class="colh"><span>Ende</span><span>JAZ + / −</span></div>
+  <div class="colh"><span id="colA"></span><span id="colB"></span></div>
   <div class="list" id="cands"></div>
 </section>
 
@@ -116,6 +113,8 @@
 <button class="toBack" id="setBack">Zurück</button>
 <section>
   <h2>Einstellungen &amp; Regeln</h2>
+  <div class="f"><label for="view">Umfang<small>Light: Startzeit genügt, zeigt Ende und Pausen. Full: dazu Monat, Verlauf und JAZ-Konto.</small></label>
+    <select id="view"><option value="full">JAZ Full</option><option value="light">JAZ Light</option></select></div>
   <div class="f"><label for="mode">Arbeitsmodell<small>Tagarbeit: Sa/So nur auf Aktivierung. Schicht: jeder Tag offen.</small></label>
     <select id="mode"><option value="tag">Tag (Mo–Fr)</option><option value="schicht">Schicht</option></select></div>
   <div class="f"><label for="soll">Sollzeit pro Tag<small>h:mm, gilt für heute und neue Tage</small></label><input id="soll" autocomplete="off"></div>
