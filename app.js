@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=10; // gleich wie in sw.js
+const VER=11; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -25,6 +25,7 @@ const fmt=(k,o)=>dt(k).toLocaleDateString('de-CH',o);
 const KEY='jaz-v1';
 const S0=()=>({mode:'tag',soll:'8:00',saldo:'',saldoDate:'',basis:'net',rules:clone(DEF)});
 let ready=false,broken=false,DB={std8:true,cfg:null,days:{}};
+let cur=null,ro=false; // offene Seite: null = Hauptseite, 'day' = Tag aus der Monatsübersicht, sonst eine aus PAGES
 let S=S0(),V=today(),M=V.slice(0,7),D=null,seen='';
 // Tagarbeit: Sa/So sind gesperrt, bis der Einsatz für diesen Tag aktiviert ist oder schon Zeiten erfasst sind
 const hasTimes=d=>!!(d&&(d.start||d.end||(d.pauses||[]).some(p=>p.s||p.e)));
@@ -189,7 +190,20 @@ function touch(){
   if(!empty)put('days/'+V,D);else if(stored(V))put('days/'+V,null);
   seen=JSON.stringify(stored(V));compute();
 }
-function go(k){if(!ready||!/^\d{4}-\d\d-\d\d$/.test(k))return;V=k;M=k.slice(0,7);load()}
+function go(k){
+  if(!ready||!isDay(k))return;
+  V=k;M=k.slice(0,7);ro=cur==='day';if(ro)history.replaceState({p:'day',k},'');
+  load();
+}
+// Tage aus der Monatsübersicht erscheinen als reiner Text, erst "Bearbeiten" zeigt die Eingabefelder
+function drawRo(){
+  const day=cur==='day';
+  $('ro').hidden=!ro;$('edit').hidden=ro;$('edDone').hidden=!day;$('back1').hidden=!day;$('back2').hidden=!day||ro;
+  if(!ro)return;
+  const row=(n,v,sub,bad)=>`<div${bad?' class="neg"':''}><dt>${n}</dt><dd>${esc(v)}${sub?`<small>${esc(sub)}</small>`:''}</dd></div>`,E=pauseErrs(V,D);
+  const P=D.noPause?[row('Pause','Keine gestempelt')]:D.pauses.map((p,i)=>p.s||p.e?row('Pause',(p.s||'?')+' – '+(p.e||'?'),E[i],!!E[i]):'');
+  $('roList').innerHTML=(D.extra?row('Einsatz','Aussergewöhnlich'):'')+(hasTimes(D)||D.noPause?row('Start',D.start||'–')+P.join('')+row('Ende',D.end||'–'):D.extra?'':'<p class="empty">Nichts erfasst.</p>');
+}
 function drawPauses(){
   $('pauses').innerHTML=D.pauses.map((p,i)=>`<div class="prow">
     <div class="t"><input type="time" id="p${i}s" aria-label="Pause ${i+1} Beginn" data-p="${i}" data-k="s" value="${esc(p.s)}"><button data-pn="${i}" data-k="s">Jetzt</button></div>
@@ -225,7 +239,7 @@ function compute(){
   $('today').hidden=isT;
   if(!ready||!D)return;
   $('delDay').hidden=!stored(V);
-  drawDay(isT);drawMonth();drawSaldo();
+  drawRo();drawDay(isT);drawMonth();drawSaldo();
   const b=balance(shift(T,1)),el=$('jazNow');
   el.textContent=sg(b);el.className='num '+cls(b);
   const td=stored(T),r=td&&result(T,td);
@@ -313,7 +327,7 @@ function drawMonth(){
   }
   $('cal').innerHTML=['Mo','Di','Mi','Do','Fr','Sa','So'].map((w,i)=>`<span${i===0&&lead?'':''}>${w}</span>`).join('')+'<i></i>'.repeat(lead)+cells;
   $('mNet').textContent=hm(net);$('mSoll').textContent=hm(soll);$('mDiff').textContent=sg(net-soll);$('mDiff').className='num '+cls(net-soll);
-  $('hist').innerHTML=(rows.length?'<div class="colh"><span>Tag</span><span>JAZ + / −</span></div>':'')+rows.reverse().join('')||'<p class="empty">In diesem Monat ist noch nichts erfasst. Tippe im Kalender auf einen Tag, um ihn nachzutragen.</p>';
+  $('hist').innerHTML=(rows.length?'<div class="colh"><span>Tag</span><span>JAZ + / −</span></div>':'')+rows.reverse().join('')||'<p class="empty">In diesem Monat ist noch nichts erfasst. Tippe im Kalender auf einen Tag und dann auf „Bearbeiten“, um ihn nachzutragen.</p>';
 }
 const month=n=>{const d=dt(M+'-01');d.setMonth(d.getMonth()+n);M=iso(d).slice(0,7);if(ready)drawMonth()};
 
@@ -335,26 +349,33 @@ $('saldoOk').addEventListener('click',setSaldo);
 $('saldo').addEventListener('keydown',e=>{if(e.key==='Enter')setSaldo()});
 $('saldoUndo').addEventListener('click',()=>{if(!undo)return;Object.assign(S,undo);undo=null;saveCfg()});
 
-/* ---------- Vom Monat zum Tag und zurück ---------- */
-let backAt=null; // wo die Monatsübersicht beim Antippen im Bild stand
-const setBack=v=>{backAt=v;$('back1').hidden=$('back2').hidden=v==null};
-function openDay(k){
-  if(backAt==null)history.pushState({tag:1},''); // damit auch die Zurück-Taste des Handys zum Monat führt
-  setBack($('monat').getBoundingClientRect().top);go(k);scrollTo({top:0});
-}
+/* ---------- Seiten: Monat, JAZ-Konto, Einstellungen, Tag aus dem Monat ---------- */
+// Jeder Schritt steht im Browserverlauf, damit auch die Zurück-Taste des Handys stimmt.
+// y = Rollhöhe beim Verlassen, home = Tag der Hauptseite (leer = heute), k = angeklickter Tag
+const PAGES={vMon:'monBtn',vSet:'setBtn',vJaz:'jazBtn'};
 try{history.scrollRestoration='manual'}catch(e){}
-// Einstellungen und JAZ-Konto als eigene Seiten
-const PAGES={vSet:'setBtn',vJaz:'jazBtn'};
-let setAt=null; // Rollhöhe der Hauptseite, solange eine eigene Seite offen ist
-function showPage(id){$('vMain').hidden=!!id;for(const v in PAGES){$(v).hidden=v!==id;$(PAGES[v]).setAttribute('aria-expanded',v===id)}}
+function showPage(){
+  $('vMain').hidden=cur!=null&&cur!=='day';
+  for(const v in PAGES){$(v).hidden=v!==cur;$(PAGES[v]).setAttribute('aria-expanded',v===cur)}
+  $('monBtn').classList.toggle('on',cur==='day');
+}
+const leave=()=>history.replaceState({...history.state,y:scrollY,...(cur==null?{home:V===today()?'':V}:{})},'');
+function openDay(k){leave();history.pushState({p:'day',k},'');cur='day';showPage();go(k);scrollTo(0,0)}
 for(const v in PAGES)$(PAGES[v]).addEventListener('click',()=>{
-  if(!$(v).hidden){history.back();return}
-  if(setAt==null){setAt=scrollY;history.pushState({set:1},'')} // von Seite zu Seite: ein Zurück führt trotzdem zur Hauptseite
-  showPage(v);scrollTo(0,0);
+  if(cur===v||(v==='vMon'&&cur==='day')){history.back();return}
+  if(cur==null||cur==='day'){leave();history.pushState({p:v},'')}
+  else history.replaceState({p:v},''); // von Seite zu Seite: ein Zurück genügt trotzdem
+  cur=v;if(v==='vMon'){M=V.slice(0,7);drawMonth()}
+  showPage();scrollTo(0,0);
 });
-$('jazBack').addEventListener('click',()=>history.back());
-$('setBack').addEventListener('click',()=>history.back());
-addEventListener('popstate',()=>{if(setAt!=null){const y=setAt;setAt=null;showPage(null);scrollTo(0,y);return}if(backAt==null)return;const y=backAt;setBack(null);scrollBy(0,$('monat').getBoundingClientRect().top-y)});
+for(const b of ['monBack','jazBack','setBack'])$(b).addEventListener('click',()=>history.back());
+addEventListener('popstate',e=>{
+  const s=e.state||{};cur=s.p==='day'||Object.hasOwn(PAGES,s.p||'')?s.p:null;showPage();
+  if(cur==='day')go(s.k);
+  else if(cur==null){const h=s.home||today();if(V!==h||ro)go(h);else compute()}
+  scrollTo(0,s.y||0);
+});
+if(history.state)history.replaceState(null,''); // nach Neuladen startet die Hauptseite
 
 /* ---------- Eingaben ---------- */
 let armed=false;
@@ -381,7 +402,9 @@ document.addEventListener('click',e=>{
   else if(b.classList.contains('toMonth'))history.back();
   else if(b.id==='dPrev')go(shift(V,-1));
   else if(b.id==='dNext')go(shift(V,1));
-  else if(b.id==='today'){setBack(null);go(today())}
+  else if(b.id==='today'){cur=null;history.replaceState(null,'');showPage();go(today())}
+  else if(b.id==='edBtn'){ro=false;compute()}
+  else if(b.id==='edDone'){ro=true;load()}
   else if(b.id==='mPrev')month(-1);
   else if(b.id==='mNext')month(1);
   else if(ds.now){D[ds.now]=n;$(ds.now).value=n;touch()}
@@ -390,7 +413,7 @@ document.addEventListener('click',e=>{
   else if(b.id==='noP'){if(D.noPause)delete D.noPause;else D.noPause=true;touch()}
   else if(b.id==='addP'){D.pauses.push({s:'',e:''});drawPauses()}
   else if(b.id==='clrEnd'){D.end='';$('end').value='';touch()}
-  else if(b.id==='delDay'){if(!armed){armed=true;b.textContent='Wirklich löschen?'}else{put('days/'+V,null);load()}}
+  else if(b.id==='delDay'){if(!armed){armed=true;b.textContent='Wirklich löschen?'}else{put('days/'+V,null);ro=cur==='day';load()}}
   else if(ds.rdel!=null){S.rules.splice(+ds.rdel,1);drawRules();saveCfg()}
   else if(b.id==='addR'){S.rules.push({h:'',p:''});drawRules();drawDef()}
   else if(b.id==='resetR'){S.rules=clone(DEF);S.basis='net';$('basis').value='net';setSoll('8:00');drawRules();saveCfg()}
@@ -400,7 +423,7 @@ function tick(){
   const T=today();
   if(T!==lastT){ // neuer Tag: nur weiterblättern, wenn die Schicht nicht noch läuft
     const was=lastT;lastT=T;const st=D&&tm(D.start);
-    if(V===was&&!typing()&&!(st!=null&&!D.end&&nowRel(V)-st<960)){go(T);return}
+    if(V===was&&cur!=='day'&&cur!=='vMon'&&!typing()&&!(st!=null&&!D.end&&nowRel(V)-st<960)){go(T);return}
   }
   if(ready&&!typing())compute();
 }
@@ -436,7 +459,7 @@ if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
   navigator.serviceWorker.addEventListener('controllerchange',()=>{
     if(!had||broken)return;
     // Direkt nach dem Öffnen von selbst neu laden, sonst nur fragen, damit niemand beim Tippen unterbrochen wird
-    if(performance.now()<15000&&!typing()&&setAt==null&&$('saldo').value==='')location.reload();else note('Eine neue Version ist da.',true);
+    if(performance.now()<15000&&!typing()&&cur==null&&$('saldo').value==='')location.reload();else note('Eine neue Version ist da.',true);
   });
 }
 $('ver').textContent='Version '+VER;

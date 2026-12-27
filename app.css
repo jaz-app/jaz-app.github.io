@@ -19,11 +19,19 @@ button.x{border-color:var(--line);color:var(--grey);padding:0 12px}
 header{display:flex;align-items:center;gap:12px;padding:18px 0 0;border-bottom:8px solid var(--red)}
 header{align-items:center;padding-bottom:10px}
 #sync{color:var(--grey);font-size:13px;line-height:20px;min-height:20px;text-align:end}
-#jazBtn{flex:none}
-header button[aria-expanded=true]{background:var(--ink);color:var(--bg)}
+#jazBtn,#monBtn{flex:none}
+header button[aria-expanded=true],header button.on{background:var(--ink);color:var(--bg)}
 #setBtn{display:flex;gap:8px;align-items:center;padding:0 9px;flex:none}
 #setBtn span{color:inherit;font-size:16px}
-@media(max-width:480px){header b{display:none}}
+@media(max-width:480px){header{gap:6px}header b{display:none}header button,#setBtn span{font-size:14px}header button,#setBtn{padding:0 8px;flex:1 0 auto;justify-content:center}}
+@media(max-width:359px){#setBtn svg{display:none}}
+#roList{margin:0 0 14px}
+#roList div{display:grid;grid-template-columns:4em minmax(0,1fr);gap:0 12px;padding:8px 0;border-bottom:1px solid var(--line);align-items:baseline}
+#roList dt{font-weight:700;font-size:15px}
+#roList dd{margin:0;font-size:20px;font-weight:800}
+#roList small{display:block;font-size:14px;font-weight:600;color:var(--grey)}
+#roList .neg,#roList .neg small{color:var(--neg)}
+#edBtn{width:100%}
 .toBack{width:100%}
 header b{margin-inline-start:auto;font-size:20px;font-weight:800;font-stretch:112%}
 .nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:0}
