@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=17; // gleich wie in sw.js
+const VER=18; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -147,7 +147,7 @@ function pauseErrs(k,d){
   const adj=m=>m==null?null:m<st?m+1440:m,end=adj(en),Q=L.map(p=>({s:adj(tm(p.s)),e:adj(tm(p.e))}));
   return Q.map((p,i)=>{
     if(p.s==null)return p.e==null?'':'Das Ende davor fehlt.';
-    if(end!=null?p.s>end:p.s-st>960)return p.s>=1440&&st<p.s-1440+720?`Dieses Ende liegt vor deinem Start um ${clk(st)}.`:end!=null?`Dieses Ende liegt nach deinem letzten Ende um ${clk(end)}.`:'Dieses Ende liegt mehr als 16 Stunden nach deinem Start.';
+    if(end!=null?p.s>end:p.s-st>960&&!(k===today()&&p.s<=nowRel(k)))return p.s>=1440&&st<p.s-1440+720?`Dieses Ende liegt vor deinem Start um ${clk(st)}.`:end!=null?`Dieses Ende liegt nach deinem letzten Ende um ${clk(end)}.`:'Dieses Ende liegt mehr als 16 Stunden nach deinem Start.';
     if(p.e==null){
       if(Q.some((q,j)=>j!==i&&q.s!=null&&q.s>p.s))return'Der nächste Start fehlt, danach sind schon weitere Zeiten erfasst.';
       return end!=null&&end<=nowRel(k)?'Der nächste Start fehlt, das letzte Ende ist aber schon vorbei.':'';
@@ -215,13 +215,14 @@ function drawRo(){
 // Blöcke Start – Ende. Gespeichert wird wie immer: start, end und dazwischen die Pausen (s = Ende davor, e = nächster Start)
 function drawBlocks(){
   const f=(id,lbl,v,at,now,x='')=>`<div class="row"><label for="${id}">${lbl}</label><input class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" id="${id}" ${at} value="${esc(v)}"><button ${now} aria-label="${lbl} jetzt">Jetzt</button>${x}</div>`;
+  // Beim letzten Ende gibt es kein "Jetzt": Die Knöpfe "Pause starten" und "Feierabend" sagen, was gemeint ist
   let h=f('start','Start',D.start,'','data-now="start"');
   D.pauses.forEach((p,i)=>{
     h+=f(`p${i}s`,'Ende / Pause',p.s,`data-p="${i}" data-k="s"`,`data-pn="${i}" data-k="s"`)
       +`<div class="gap"><span id="pl${i}" class="num">Pause</span><button class="x" data-del="${i}" aria-label="Start – Ende ${i+2} entfernen">✕</button></div><p class="perr" id="pe${i}" role="alert" hidden></p>`
       +f(`p${i}e`,'Start',p.e,`data-p="${i}" data-k="e"`,`data-pn="${i}" data-k="e"`);
   });
-  $('blocks').innerHTML=h+f('end','Ende / Pause',D.end,'','data-now="end"','<button class="x" id="clrEnd" aria-label="Ende löschen">✕</button>');
+  $('blocks').innerHTML=h+f('end','Ende / Pause',D.end,'','hidden','<button class="x" id="clrEnd" aria-label="Ende löschen">✕</button>');
 }
 function addBlock(){
   if(!D.start||!D.end){$('addMsg').textContent=`Trag zuerst ${D.start?'das Ende':'den Start'} ein, dann geht es mit dem nächsten Start weiter.`;$('addMsg').hidden=false;$(D.start?'end':'start').focus();return}
@@ -292,7 +293,7 @@ function drawDay(isT){
     hint.textContent=(res.ded?`Davon ${res.ded} min automatischer Pausenabzug. `:'')+(S.light?'':cnt?`JAZ nach diesem Tag: ${sg(before+res.diff)}.`:'Liegt vor deinem zuletzt eingetragenen JAZ-Stand und zählt nicht dazu.');return;
   }
   const adj=m=>m==null?null:(m<st?m+1440:m);
-  const now=nowRel(V),live=now>=st&&now-st<=960;
+  const now=nowRel(V),live=now>=st&&(now-st<=960||isT);
   let running=false;let P=[];
   for(const p of pausesOf(D)){const s=adj(tm(p.s));if(s==null)continue;let e=adj(tm(p.e));if(e==null){if(!live||now<=s)continue;e=now;running=true}if(e>s)P.push({s,e})}
   P=merge(P);
@@ -440,7 +441,7 @@ function setTimer(from,age){
   saveTimer();play();
 }
 function startTimer(){const from=openPause(D),age=from?since(V,D,from):null;if(age!=null&&age>=0&&age<PMIN)setTimer(from,age);drawTimer()}
-const running=()=>{const a=D?since(V,D,D.start):null;return a!=null&&a>=0&&a<960}; // läuft der angezeigte Arbeitstag gerade?
+const running=()=>{const a=D?since(V,D,D.start):null;return a!=null&&a>=0&&(a<960||V===today())}; // läuft der angezeigte Arbeitstag gerade?
 let undoP=null; // letzter Druck auf den Pausenknopf: {k, n: Anzahl Pausen, end: Ende davor, back: Pause wurde beendet}
 function pauseBtn(){
   if(!running())return;
@@ -474,8 +475,9 @@ function drawTimer(){
     const why=!D.start?'Trag zuerst oben den Start ein, dann kannst du die Pause mit einem Druck starten.':!on?`Der Start ${D.start} passt nicht zur aktuellen Zeit, darum geht der Pausenknopf nicht.`
       :!f&&a!=null&&a>=PMIN?`Das Ende ${D.end} ist schon eingetragen. Für eine weitere Pause tippe auf „+ Weiterer Start – Ende“ und trag den neuen Start ein.`:'';
     $('pBtn').hidden=!on&&V!==today();$('pBtn').disabled=!!why||!!f&&a<1;$('pBtn').textContent=f?'Pause beenden':'Pause starten';
+    $('fBtn').hidden=$('pBtn').hidden||!!f||!!D.end&&since(V,D,D.end)>=0;$('fBtn').disabled=!on;
     $('tHelp').hidden=$('pBtn').hidden||!!f;
-    $('tHelp').textContent=why||`Trägt ${fresh?D.end:'die aktuelle Zeit'} bei „Ende / Pause“ ein und startet den Timer: ${PAUSE} Minuten, mit Ton nach ${PMIN} Minuten. Lass die App dafür offen.`;
+    $('tHelp').textContent=why||(fresh?`Pause seit ${D.end}? „Pause starten“ lässt den Timer ab dieser Zeit laufen.`:`Beide tragen die aktuelle Zeit ein. „Pause starten“ startet dazu den Timer: ${PAUSE} Minuten, mit Ton nach ${PMIN} Minuten. Lass die App dafür offen.`);
     $('pCtl').hidden=!on||!(f||back);$('tStart').hidden=!f||!!timer||!fresh;
   }
   $('tBox').hidden=!timer;if(!timer)return;
@@ -499,6 +501,7 @@ function runTimer(){
 setInterval(runTimer,1000);
 $('tStart').addEventListener('click',startTimer);
 $('pBtn').addEventListener('click',pauseBtn);
+$('fBtn').addEventListener('click',()=>{if(!running())return;D.end=clk(nowM());drawBlocks();touch()});
 $('pUndo').addEventListener('click',pauseUndo);
 $('pEdit').addEventListener('click',()=>{const f=$('p'+(D.pauses.length-1)+(openPause(D)?'s':'e'));if(f)f.focus()});
 $('tStop').addEventListener('click',stopTimer);
