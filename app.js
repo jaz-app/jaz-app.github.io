@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=20; // gleich wie in sw.js
+const VER=21; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -152,7 +152,6 @@ function pauseErrs(k,d){
       if(Q.some((q,j)=>j!==i&&q.s!=null&&q.s>p.s))return'Der nächste Start fehlt, danach sind schon weitere Zeiten erfasst.';
       return end!=null&&end<=nowRel(k)?'Der nächste Start fehlt, das letzte Ende ist aber schon vorbei.':'';
     }
-    if(p.e===p.s)return'Ende und nächster Start sind gleich, die Pause dauert 0 Minuten.';
     if(p.e<p.s)return'Der nächste Start liegt vor diesem Ende.';
     if(end!=null&&p.e>end)return`Der nächste Start liegt nach deinem letzten Ende um ${clk(end)}.`;
     return Q.some((q,j)=>j<i&&q.e!=null&&q.e>p.s)?'Dieses Ende liegt vor dem Start davor.':'';
@@ -213,18 +212,23 @@ function drawRo(){
   $('roList').innerHTML=(D.extra?row('Einsatz','Aussergewöhnlich'):'')+(hasTimes(D)||D.noPause?B+row('Arbeit',t(l?D.pauses[l-1].e:D.start)+' – '+t(D.end)):D.extra?'':'<p class="empty">Nichts erfasst.</p>');
 }
 // Blöcke Start – Ende. Gespeichert wird wie immer: start, end und dazwischen die Pausen (s = Ende davor, e = nächster Start)
+// Jede Zeile: Beschriftung, Knopf für die aktuelle Zeit, Uhrzeit zum Tippen. Üblich ist Start, Pause, Start, Feierabend
+let drawing=false; // beim Neuaufbau verschwindet das aktive Feld, das ist keine Eingabe
 function drawBlocks(){
-  // big = Knopf zwischen Beschriftung und Zeitfeld. Üblich ist Arbeit, Pause, Arbeit, Feierabend:
-  // beim ersten Ende steht "Pause starten", beim Start danach "Pause beenden", bei jedem späteren Ende "Feierabend"
-  const f=(id,lbl,v,at,now,big='',x='')=>`<div class="row"><label for="${id}">${lbl}</label>${big}<input class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" id="${id}" ${at} value="${esc(v)}">${now?`<button ${now} aria-label="${lbl} jetzt">Jetzt</button>`:''}${x}</div>`,n=D.pauses.length;
-  let h=f('start','Start',D.start,'','data-now="start"');
+  const n=D.pauses.length,
+    f=(id,lbl,v,at,btn,txt)=>`<div class="row"><label for="${id}">${lbl}</label><button class="big" ${btn} hidden>${txt}<small>aktuelle Zeit</small></button><input class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" id="${id}" ${at} value="${esc(v)}"></div>`;
+  let h=f('start','Start',D.start,'','data-now="start"','Arbeit beginnt');
   D.pauses.forEach((p,i)=>{
-    h+=f(`p${i}s`,'Ende / Pause',p.s,`data-p="${i}" data-k="s"`,`data-pn="${i}" data-k="s"`,i===n-1?`<button class="big" id="tStart" hidden>Timer starten<small>${PAUSE} min</small></button>`:'')
-      +`<div class="gap"><span id="pl${i}" class="num">Pause</span><button class="x" data-del="${i}" aria-label="Start – Ende ${i+2} entfernen">✕</button></div><p class="perr" id="pe${i}" role="alert" hidden></p>`
-      +f(`p${i}e`,'Start',p.e,`data-p="${i}" data-k="e"`,`data-pn="${i}" data-k="e"`,i===n-1?'<button class="big" id="pEnd" hidden>Pause beenden</button>':'');
+    const last=i===n-1;
+    h+=f(`p${i}s`,'Ende / Pause',p.s,`data-p="${i}" data-k="s"`,`data-pn="${i}" data-k="s"`,'Pause beginnt')
+      +(last?`<div id="tAsk" hidden><strong>${PAUSE}-Minuten-Timer starten?</strong><div class="btns"><button id="tStart">Ja, starten</button><button id="tNo">Nein</button></div></div>`:'')
+      +`<div class="gap"><span id="pl${i}" class="num">Pause</span>${last?'<div id="tBox" hidden><div><span id="tLeft" class="num"></span><strong id="tTxt" role="status"></strong></div><button id="tStop">Timer aus</button></div>':''}<button class="x" data-del="${i}" aria-label="Start – Ende ${i+2} entfernen">✕</button></div><p class="perr" id="pe${i}" role="alert" hidden></p>`
+      +f(`p${i}e`,'Start',p.e,`data-p="${i}" data-k="e"`,last?'id="pEnd"':`data-pn="${i}" data-k="e"`,'Pause beendet');
   });
-  $('blocks').innerHTML=h+f('end',n?'Ende':'Ende / Pause',D.end,'','',n?'<button class="big" id="fBtn" hidden>Feierabend<small>aktuelle Zeit</small></button>':`<button class="big" id="pBtn" hidden>Pause starten<small>Timer ${PAUSE} min</small></button>`,'<button class="x" id="clrEnd" aria-label="Ende löschen">✕</button>');
-  $('below').innerHTML=n?`<button id="pBtn" hidden>Weitere Pause starten (${PAUSE} min)</button>`:'<button id="fBtn" hidden></button>';
+  drawing=true;
+  $('blocks').innerHTML=h+(n?f('end','Ende',D.end,'','id="fBtn"','Feierabend'):f('end','Ende / Pause',D.end,'','id="pBtn"','Pause beginnt'));
+  $('below').innerHTML=n?'<button id="pBtn" hidden>Weitere Pause beginnt</button>':'<button id="fBtn" hidden>Feierabend jetzt</button>';
+  drawing=false;
 }
 function addBlock(){
   if(!D.start||!D.end){$('addMsg').textContent=`Trag zuerst ${D.start?'das Ende':'den Start'} ein, dann geht es mit dem nächsten Start weiter.`;$('addMsg').hidden=false;$(D.start?'end':'start').focus();return}
@@ -444,23 +448,24 @@ function setTimer(from,age){
 }
 function startTimer(){const from=openPause(D),age=from?since(V,D,from):null;if(age!=null&&age>=0&&age<PMIN)setTimer(from,age);drawTimer()}
 const running=()=>{const a=D?since(V,D,D.start):null;return a!=null&&a>=0&&(a<960||V===today())}; // läuft der angezeigte Arbeitstag gerade?
+let noAsk=''; // Pause, für die der Timer abgelehnt oder ausgeschaltet wurde
 let undoP=null; // letzter Druck auf den Pausenknopf: {k, n: Anzahl Pausen, end: Ende davor, back: Pause wurde beendet}
 function pauseBtn(){
   if(!running())return;
-  if(openPause(D)){D.pauses.at(-1).e=clk(nowM());undoP={k:V,n:D.pauses.length,back:true}}
+  if(openPause(D)){D.pauses.at(-1).e=clk(nowM());undoP={k:V,n:D.pauses.length,back:true,t:!!timer}}
   else{
     // Ein eben eingetragenes Ende ist der Pausenbeginn. Ein geplantes Feierabend-Ende bleibt stehen, ausser es läge mitten in der Pause
     const a=since(V,D,D.end),done=a!=null&&a>=0,end=D.end;if(done&&a>=PMIN)return;
     delete D.noPause;D.pauses.push({s:done?end:clk(nowM()),e:''});if(done||a>-60)D.end='';
-    undoP={k:V,n:D.pauses.length,end};
+    undoP={k:V,n:D.pauses.length,end};noAsk='';
   }
-  drawBlocks();touch();if(openPause(D))startTimer();
+  drawBlocks();touch();
 }
 function pauseUndo(){
   const u=undoP&&undoP.k===V&&undoP.n===D.pauses.length?undoP:null;undoP=null;
   if(openPause(D)){D.pauses.pop();if(u&&u.end!=null)D.end=u.end}
   else if(u&&u.back){D.pauses.at(-1).e=''}
-  drawBlocks();touch();if(u&&u.back)startTimer();
+  drawBlocks();touch();if(u&&u.back&&u.t)startTimer();
 }
 function drawTimer(){
   if(timer){
@@ -476,19 +481,28 @@ function drawTimer(){
     // Heute steht der Knopf immer da; geht er gerade nicht, steht darunter warum
     const why=!D.start?'Trag zuerst oben den Start ein, dann kannst du die Pause mit einem Druck starten.':!on?`Der Start ${D.start} passt nicht zur aktuellen Zeit, darum geht der Pausenknopf nicht.`
       :a!=null&&a>=PMIN?`Das Ende ${D.end} ist eingetragen. Für eine weitere Pause tippe auf „+ Weiterer Start – Ende“ und trag den neuen Start ein.`:'';
-    const day=on||V===today(),act=(b,s)=>{b.hidden=!s;const p=b.parentNode;if(p.id!=='below'){p.classList.toggle('act',s);const j=p.querySelector('[data-pn]');if(j)j.hidden=s}},row=!!D.pauses.length,pe=$('pEnd');
-    act($('pBtn'),day&&!f&&!(a!=null&&a>=PMIN));$('pBtn').disabled=!!why;
-    if(pe){act(pe,on&&!!f);pe.disabled=a<1;act($('tStart'),on&&!!f&&!timer&&fresh)}
-    act($('fBtn'),day&&!f&&!(row&&D.end));if(!row)$('fBtn').textContent=D.end?'Ende löschen':'Feierabend jetzt';$('fBtn').disabled=!on&&!D.end;
-    $('clrEnd').hidden=!$('fBtn').hidden||!D.end;
+    const day=on||V===today(),row=!!D.pauses.length,key=V+f,ask=on&&!!f&&!timer&&fresh;
+    for(const b of $('blocks').querySelectorAll('.big')){ // nur am laufenden Tag, an anderen Tagen gibt es keine "aktuelle Zeit"
+      b.hidden=!day;b.parentNode.classList.toggle('act',day);const full=!!okT(b.parentNode.querySelector('input').value);
+      b.classList.toggle('set',full);b.disabled=full||!on&&b.dataset.now!=='start';b.querySelector('small').textContent=full?'eingetragen ✓':'aktuelle Zeit';
+    }
+    const pb=$('pBtn'),fb=$('fBtn');
+    pb.disabled=!!why;if(row)pb.hidden=!day||!!f||a!=null&&a>=PMIN;else pb.querySelector('small').textContent=fresh?'ab '+D.end:'aktuelle Zeit';
+    if(row){
+      // Geplantes Ende in der Zukunft: Feierabend darf es mit der aktuellen Zeit ersetzen
+      if(!f&&on&&a!=null&&a<0){fb.disabled=false;fb.querySelector('small').textContent='aktuelle Zeit'}
+      if(f)fb.disabled=true;$('tAsk').hidden=!ask||noAsk===key}
+    else{fb.hidden=!day||!!D.end;fb.disabled=!on}
+    $('tLate').hidden=!ask||noAsk!==key;$('eDel').hidden=!D.end;
     $('tHelp').hidden=!day||!!f;
-    $('tHelp').textContent=why||(row&&!D.end?`„Feierabend“ trägt die aktuelle Zeit ein. Oder tippe die Uhrzeit rechts ein.`:fresh?`Pause seit ${D.end}? „Pause starten“ lässt den Timer ab dieser Zeit laufen.`:`„Pause starten“ trägt die aktuelle Zeit ein und erinnert dich nach ${PMIN} Minuten mit einem Ton. Lass die App dafür offen. Ohne Timer tippst du die Uhrzeit einfach rechts ein.`);
+    $('tHelp').textContent=why||(row?'Die Knöpfe tragen die aktuelle Zeit ein. Oder tippe die Uhrzeit rechts ein.':`„Pause beginnt“ trägt ${fresh?D.end:'die aktuelle Zeit'} ein und fragt dich, ob du den ${PAUSE}-Minuten-Timer willst. Oder tippe die Uhrzeit rechts ein.`);
     $('pCtl').hidden=!on||!(f||back);
   }
-  $('tBox').hidden=!timer;if(!timer)return;
+  const tb=$('tBox');if(!tb)return; // steht in der Zeile der letzten Pause
+  const show=!!timer&&timer.k===V;tb.hidden=!show;tb.parentNode.classList.toggle('run',show);tb.nextElementSibling.hidden=show;if(!show){tb.parentNode.classList.remove('ring');return}
   const now=Date.now(),ring=now>=timer.at,left=Math.ceil((timer.at-now)/1000)+(PAUSE-PMIN)*60;
-  $('tBox').classList.toggle('ring',ring);
-  const s=left<=0?`${PAUSE} Minuten Pause sind um. Zeit zum Stempeln!`:ring?`${PMIN} Minuten sind um. Denk ans Stempeln!`:sndOff?'Tippe einmal auf den Bildschirm, damit der Ton wieder aktiv ist.':`Pause bis ${clk(tm(timer.from)+PAUSE)}, Ton um ${clk(tm(timer.from)+PMIN)}`;
+  tb.parentNode.classList.toggle('ring',ring);
+  const s=left<=0?`${PAUSE} Minuten sind um. Stempeln!`:ring?`${PMIN} Minuten sind um. Denk ans Stempeln!`:sndOff?'Tippe einmal, dann ist der Ton wieder aktiv.':`Ton um ${clk(tm(timer.from)+PMIN)}`;
   if($('tTxt').textContent!==s)$('tTxt').textContent=s;
   $('tLeft').textContent=left<=0?'':Math.floor(left/60)+':'+p2(left%60);
 }
@@ -504,11 +518,11 @@ function runTimer(){
   drawTimer();
 }
 setInterval(runTimer,1000);
-function endBtn(){if(D.end)D.end='';else if(running())D.end=clk(nowM());else return;drawBlocks();touch()}
+function endBtn(){if(!running())return;D.end=clk(nowM());drawBlocks();touch()}
+function endPause(){if(openPause(D))pauseBtn();else{D.pauses.at(-1).e=clk(nowM());drawBlocks();touch()}}
 $('pUndo').addEventListener('click',pauseUndo);
 $('pEdit').addEventListener('click',()=>{const f=$('p'+(D.pauses.length-1)+(openPause(D)?'s':'e'));if(f)f.focus()});
-$('tStop').addEventListener('click',stopTimer);
-document.addEventListener('click',e=>{if(timer&&sndOff&&!e.target.closest('#tStart,#tStop,#pBtn,#pEnd,#pUndo')&&Date.now()<timer.at+RING*1000)play()});
+document.addEventListener('click',e=>{if(timer&&sndOff&&!e.target.closest('#tStart,#tLate,#tStop,#pBtn,#pEnd,#pUndo')&&Date.now()<timer.at+RING*1000)play()});
 function readTimer(){try{const t=JSON.parse(localStorage.getItem('jaz-timer'));if(t&&isDay(String(t.k))&&okT(t.from)&&Number.isFinite(t.at)&&Date.now()-t.at<36e5)timer={k:t.k,from:t.from,at:t.at,rang:!!t.rang}}catch(e){}}
 
 /* ---------- Eingaben ---------- */
@@ -526,7 +540,7 @@ function typeTime(t,del){ // fertige Zeit, '' für leer, null solange etwas fehl
   return t.value===''?'':okT(t.value)||null;
 }
 function endTime(t){ // beim Verlassen: 6 wird 06:00, Unmögliches wird zurückgenommen
-  if(!D||!t.isConnected||t.value===getTime(t))return;
+  if(!D||drawing||!t.isConnected||t.value===getTime(t))return;
   let v=typeTime(t,false);
   if(v==null){const[h,n='']=t.value.split(':');v=okT(h.padStart(2,'0')+':'+n.padEnd(2,'0'))}
   if(v||t.value===''){t.value=v;setTime(t,v);return}
@@ -534,6 +548,8 @@ function endTime(t){ // beim Verlassen: 6 wird 06:00, Unmögliches wird zurückg
 }
 document.addEventListener('focusin',e=>{const t=e.target;if(t.classList.contains('time'))setTimeout(()=>{if(document.activeElement===t)t.select()},0)});
 document.addEventListener('focusout',e=>{if(e.target.classList.contains('time'))endTime(e.target)});
+// Auf dem Handy behält das Zeitfeld den Cursor, wenn man einen Knopf antippt: zuerst abschliessen, dann wirkt der Knopf
+document.addEventListener('click',e=>{const a=document.activeElement;if(a&&a.classList.contains('time')&&e.target.closest('button'))a.blur()},true);
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('time'))e.target.blur()});
 document.addEventListener('input',e=>{
   if(!ready)return;const t=e.target,ds=t.dataset;
@@ -566,10 +582,13 @@ document.addEventListener('click',e=>{
   else if(ds.pn!=null){D.pauses[+ds.pn][ds.k]=n;drawBlocks();touch()}
   else if(ds.del!=null)delBlock(+ds.del)
   else if(b.id==='addP')addBlock()
-  else if(b.id==='pBtn'||b.id==='pEnd')pauseBtn();
-  else if(b.id==='tStart')startTimer();
+  else if(b.id==='pBtn')pauseBtn();
+  else if(b.id==='pEnd')endPause();
+  else if(b.id==='tStop'){if(timer)noAsk=timer.k+timer.from;stopTimer()}
+  else if(b.id==='tNo'){noAsk=V+openPause(D);drawTimer()}
+  else if(b.id==='tStart'||b.id==='tLate')startTimer();
   else if(b.id==='fBtn')endBtn();
-  else if(b.id==='clrEnd'){D.end='';$('end').value='';touch()}
+  else if(b.id==='eDel'){D.end='';$('end').value='';touch()}
   else if(b.id==='delDay'){if(!armed){armed=true;b.textContent='Wirklich löschen?'}else{put('days/'+V,null);ro=cur==='day';load()}}
   else if(ds.rdel!=null){S.rules.splice(+ds.rdel,1);drawRules();saveCfg()}
   else if(b.id==='addR'){S.rules.push({h:'',p:''});drawRules();drawDef()}
