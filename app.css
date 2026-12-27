@@ -25,7 +25,7 @@ header{display:flex;align-items:center;gap:12px;padding:18px 0 0;border-bottom:8
 header{align-items:center;padding-bottom:10px}
 #top{display:flex;justify-content:space-between;gap:12px;color:var(--grey);font-size:13px;line-height:20px;min-height:20px;margin:2px 0 4px}
 #verTop{font-weight:700}
-#pRow button:disabled{background:var(--field);color:var(--grey);border-color:var(--line);cursor:default}
+#fBtn:disabled,.row .big:disabled{background:var(--field);color:var(--grey);border-color:var(--line);cursor:default}
 #jazBtn,#monBtn{flex:none}
 header button[aria-expanded=true],header button.on{background:var(--ink);color:var(--bg)}
 #setBtn{display:flex;gap:8px;align-items:center;padding:0 9px;flex:none}
@@ -66,10 +66,11 @@ input.bad{border-color:var(--red);color:var(--neg);background:light-dark(#fdeaed
 .chk{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:700;cursor:pointer}
 .chk input{width:24px;height:24px;min-height:0;flex:none;accent-color:var(--red)}
 .cal button.off{background:transparent;color:var(--grey)}
-#pRow{display:flex;gap:8px}
-#pRow button{flex:1 1 0;padding:0 8px}
-#fBtn{min-height:52px;margin-bottom:6px}
-#pBtn{min-height:52px;margin-bottom:6px;background:var(--ink);color:var(--bg)}
+#fBtn{width:100%;margin-bottom:8px}
+.row.act{grid-template-columns:3.4em minmax(0,1.3fr) minmax(0,1fr)}
+.row .big{min-height:52px;padding:2px 6px;line-height:1.2;background:var(--ink);color:var(--bg)}
+.row .big small{display:block;font-size:12px;font-weight:600}
+.row.act input{min-height:52px;font-weight:700}
 #tHelp{margin-bottom:12px}
 #pCtl{margin-bottom:14px}#pCtl button{flex:1 0 auto}
 #tBox{position:sticky;top:env(safe-area-inset-top);z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 12px;padding:10px 12px;background:var(--field);border-inline-start:6px solid var(--red)}
