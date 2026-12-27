@@ -66,6 +66,7 @@ input.bad{border-color:var(--red);color:var(--neg);background:light-dark(#fdeaed
 .list{border-top:1px solid var(--line)}
 .c{display:grid;grid-template-columns:5.2em minmax(0,1fr) auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line);align-items:baseline}
 .c .tt{font-size:26px;font-weight:800;font-stretch:112%}
+.c .ti{grid-column:1/-1;margin:0;font-size:19px;font-weight:800;line-height:1.25}
 .c .d{font-size:15px;font-weight:600}
 .c .j span{display:block}
 .c .j .neg{color:var(--neg)}

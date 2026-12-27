@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=9; // gleich wie in sw.js
+const VER=10; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -277,8 +277,10 @@ function drawDay(isT){
   cand.sort((a,b)=>a.t-b.t);
   const merged=[];for(const c of cand){const l=merged[merged.length-1];if(l&&l.t===c.t&&!l.to&&!c.to){l.label=[l.label,c.label].filter(Boolean).join(' · ');l.kind=l.kind||c.kind;l.lim=l.lim??c.lim}else merged.push({...c})}
   const row=(t,label,kind,lim)=>{const c=C[t]||K(st,t),dj=c.net-soll;
-    const head=lim==null?`<div class="tt num">${clk(t)}</div><div class="d">${esc(label)}</div>`
-      :`<div class="tt num neg">${clk(lim)}<small>Grenze ${hm(D.basis==='gross'?C[lim].g:C[lim].net)} h</small></div><div class="tt num">${clk(t)}<small>${label?esc(label)+' · ':''}${lim-t} min Puffer</small></div>`;
+    const hrs=m=>m%30?hm(m)+' h':Math.floor(m/60)+(m%60?'½':'')+' h';
+    const title=[label,lim==null?'':'Grenze '+hrs(D.basis==='gross'?C[lim].g:C[lim].net)].filter(Boolean).join(' · ');
+    const head=`<h3 class="ti">${esc(title)}</h3>`+(lim==null?`<div class="tt num">${clk(t)}</div><div class="d"></div>`
+      :`<div class="tt num neg">${clk(lim)}<small>ohne Puffer</small></div><div class="tt num">${clk(t)}<small>${lim-t} min Puffer</small></div>`);
     return `<div class="c ${kind}">${head}<div class="j num">${lim!=null?`<span class="neg">${sg(C[lim].net-soll)}</span>`:''}<span>${sg(dj)}</span></div>
     <div class="m num">${lim!=null?`Um ${clk(t)}: `:''}Anwesend ${hm(c.g)} − Pause ${hm(c.pz+c.ded)} = Arbeit ${hm(c.net)}</div></div>`};
   $('diffInfo').textContent=`Plus oder Minus gegenüber deinem Soll von ${hm(soll)} h. Rot ist die feste Grenze ohne Puffer, schwarz deine Zeit mit 5 min Puffer.`;
