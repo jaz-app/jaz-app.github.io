@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=22; // gleich wie in sw.js
+const VER=23; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -10,7 +10,14 @@ const dt=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
 const shift=(s,n)=>{const d=dt(s);d.setDate(d.getDate()+n);return iso(d)};
 const today=()=>iso(new Date());
 const tm=s=>{const m=/^\s*(\d{1,2})[:.](\d{2})/.exec(s||'');return m?(+m[1])*60+(+m[2]):null};
-const dur=s=>{const m=/^\s*([+\-−–]?)\s*(\d{1,4})(?:[:.](\d{1,2}))?\s*$/.exec(s||'');if(!m||+(m[3]||0)>59)return null;const v=(+m[2])*60+(+(m[3]||0));return m[1]&&m[1]!=='+'?-v:v};
+// 8:30 und 8.30 sind Stunden und Minuten, eine einzelne Ziffer nach Punkt oder Komma ist dezimal: 8.4 = 8:24
+const dur=s=>{
+  const m=/^\s*([+\-−–]?)\s*(\d{1,4})(?:([:.,])(\d{1,2}))?\s*$/.exec(s||'');if(!m)return null;
+  const n=+(m[4]||0),min=m[3]&&m[3]!==':'&&m[4].length===1?n*6:n;if(min>59)return null;
+  const v=(+m[2])*60+min;return m[1]&&m[1]!=='+'?-v:v;
+};
+// Dauer pro Tag: 800 oder 0800 gilt wie bei den Zeiten als 8:00, höchstens 24 h
+const dayDur=s=>{const m=/^\s*(\d{1,2})(\d{2})\s*$/.exec(s||''),v=dur(m?m[1]+':'+m[2]:s);return v==null||v<0||v>1440?null:v};
 const nowM=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()};
 // Minuten seit Mitternacht des Tages k, auch wenn dieser vorbei ist
 const nowRel=k=>Math.round((dt(today())-dt(k))/864e5)*1440+nowM();
@@ -73,6 +80,7 @@ function write(){
   if(broken)note('Dein Browser lässt das Speichern nicht zu. Öffne die App nicht im privaten Modus und prüfe den freien Speicherplatz.');else if($('netBtn').hidden)note('');
 }
 function put(path,v){
+  if(!broken)read(); // ein zweites Fenster kann inzwischen gespeichert haben
   if(path==='config/settings')DB.cfg=clone(v);
   else{const k=path.slice(5);if(v)DB.days[k]=clone(v);else delete DB.days[k]}
   write();
@@ -94,7 +102,17 @@ const typing=()=>{const a=document.activeElement;return a&&/INPUT|SELECT/.test(a
 function sync(){if(typing()){compute();return}const s=JSON.stringify(stored(V));readCfg();if(s!==seen)load();else{fillCfg();compute()}}
 document.addEventListener('focusout',()=>setTimeout(()=>{if(ready&&!typing())sync()},0));
 addEventListener('storage',e=>{if(ready&&(e.key===KEY||e.key===null)){read();sync()}});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ready)tick()});
+// Rückkehr zur App: Stand neu lesen (im Hintergrund kommen Änderungen anderer Fenster nicht an).
+// War sie über eine Stunde weg, zeigt die Hauptseite wieder den laufenden Arbeitstag
+let away=0;
+document.addEventListener('visibilitychange',()=>{
+  if(!ready)return;if(document.hidden){away=Date.now();return}
+  const long=away&&Date.now()-away>36e5;away=0;
+  if(long&&cur==null&&typing())document.activeElement.blur();
+  if(!broken)read();
+  if(long&&cur==null&&V!==workDay()){readCfg();go(workDay())}else sync();
+  tick();
+});
 
 /* ---------- Sicherung ---------- */
 let incoming=null;
@@ -515,12 +533,12 @@ function drawTimer(){
       b.classList.toggle('set',full);b.disabled=full||!on&&b.dataset.now!=='start';b.querySelector('small').textContent=full?'eingetragen ✓':'aktuelle Zeit';
     }
     const pb=$('pBtn'),fb=$('fBtn');
-    pb.disabled=!!why;if(row)pb.hidden=!day||!!f||a!=null&&a>=PMIN;else pb.querySelector('small').textContent=fresh?'ab '+D.end:'aktuelle Zeit';
+    pb.disabled=!!why;if(row){pb.hidden=!day||!!f||a!=null&&a>=PMIN;pb.textContent='Weitere Pause beginnt'+(fresh&&!f?' (ab '+D.end+')':'')}else pb.querySelector('small').textContent=fresh?'ab '+D.end:'aktuelle Zeit';
     if(row){
       // Geplantes Ende in der Zukunft: Feierabend darf es mit der aktuellen Zeit ersetzen
       if(!f&&on&&a!=null&&a<0){fb.disabled=false;fb.querySelector('small').textContent='aktuelle Zeit'}
       if(f)fb.disabled=true;$('tAsk').hidden=!ask||noAsk===key}
-    else{fb.hidden=!day||!!D.end;fb.disabled=!on}
+    else{fb.hidden=!day||!!D.end&&!(on&&a!=null&&a<0);fb.disabled=!on}
     $('tLate').hidden=!ask||noAsk!==key;$('eDel').hidden=!D.end;
     $('tHelp').hidden=!day||!!f;
     $('tHelp').textContent=why||(row?'Die Knöpfe tragen die aktuelle Zeit ein. Oder tippe die Uhrzeit rechts ein.':`„Pause beginnt“ trägt ${fresh?D.end:'die aktuelle Zeit'} ein und fragt dich, ob du den ${PAUSE}-Minuten-Timer willst. Oder tippe die Uhrzeit rechts ein.`);
@@ -586,12 +604,16 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   if(!ready)return;const t=e.target,ds=t.dataset;
   if(t.classList.contains('time'))endTime(t);
-  else if(t.id==='soll'){const v=dur(t.value);if(v==null||v<0){t.value=S.soll;return}setSoll(hm(v));saveCfg()}
+  else if(t.id==='soll'){const v=dayDur(t.value);if(v==null){t.value=S.soll;return}setSoll(hm(v));saveCfg()}
   else if(t.id==='view'){S.light=t.value==='light';saveCfg()}
   else if(t.id==='mode'){S.mode=t.value==='schicht'?'schicht':'tag';saveCfg()}
   else if(t.id==='extra'){D.extra=t.checked;if(!D.extra)delete D.extra;D.soll=D.extra?'0:00':S.soll;touch()}
   else if(t.id==='basis'){S.basis=t.value;saveCfg()}
-  else if(ds.r!=null){S.rules[+ds.r][ds.k]=t.value;saveCfg()}
+  else if(ds.r!=null){ // Unbrauchbares zurücknehmen, sonst wäre die Regel still unwirksam
+    const r=S.rules[+ds.r],v=ds.k==='h'?dayDur(t.value):t.value===''?null:Math.round(+t.value);
+    if(v!=null&&v>=0&&(ds.k==='h'||v<=600))r[ds.k]=ds.k==='h'?hm(v):v;
+    t.value=r[ds.k];saveCfg();
+  }
 });
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||!ready)return;const ds=b.dataset,n=clk(nowM());
@@ -644,7 +666,7 @@ const installed=matchMedia('(display-mode: standalone)').matches||navigator.stan
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 let ask=null;
 const manual=ios
-    ?'Tippe in Safari auf Teilen und dann auf „Zum Home-Bildschirm“. Mach das, bevor du Zeiten einträgst: Die App auf dem Home-Bildschirm hat ihren eigenen Speicher.'
+    ?'Tippe in Safari auf Teilen und dann auf „Zum Home-Bildschirm“. Mach das, bevor du Zeiten einträgst: Die App auf dem Home-Bildschirm hat ihren eigenen Speicher. Ohne Installation kann Safari Einträge löschen, wenn du die Seite länger nicht öffnest.'
     :'Öffne das Browser-Menü und wähle „App installieren“ oder „Zum Startbildschirm hinzufügen“. Danach läuft sie ohne Browserleiste und ohne Internet.';
 if(!installed){
   $('inst').hidden=false;
