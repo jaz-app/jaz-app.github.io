@@ -18,6 +18,16 @@
 </head>
 <body>
 <div id="splash" aria-hidden="true"><img src="start.jpg" width="838" height="564" alt=""></div>
+<div id="land" hidden>
+  <img src="start.jpg" width="838" height="564" alt="JAZ">
+  <h1>JAZ App</h1>
+  <p>Arbeitszeit erfassen und den Feierabend ablesen.</p>
+  <button id="lBtn">App installieren</button>
+  <p id="lTxt" role="status" hidden></p>
+  <div id="lOld" hidden><p id="lOldTxt"></p><button id="lSave">Sicherung erstellen</button></div>
+  <p class="sub">Kostenlos, ohne Konto. Deine Einträge bleiben nur auf deinem Handy. Nur ein Hilfsmittel, ohne Gewähr.</p>
+  <button id="lOpen">Installieren geht nicht? Im Browser öffnen</button>
+</div>
 <main>
 <header><button id="setBtn" aria-expanded="false" aria-controls="vSet"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="5.6" stroke-width="3"/><path stroke-width="3.4" d="M12 1.5v4M12 18.500v4M1.500 12h4M18.500 12h4M4.600 4.600l2.800 2.800M16.600 16.600l2.800 2.800M4.600 19.400l2.800-2.800M16.600 7.400l2.800-2.800"/></svg><span>Einstellungen</span></button><button id="monBtn" aria-expanded="false" aria-controls="vMon">Monat</button><button id="jazBtn" aria-expanded="false" aria-controls="vJaz">JAZ-Konto</button><b>Arbeitszeit</b></header>
 <div id="top"><span id="verTop"></span><span id="sync" role="status"></span></div>

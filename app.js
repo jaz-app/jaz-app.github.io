@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=23; // gleich wie in sw.js
+const VER=24; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -682,6 +682,25 @@ async function install(){
 $('instBtn').addEventListener('click',install);$('instSet').addEventListener('click',install);
 addEventListener('appinstalled',isInst);if(installed)isInst();
 
+/* ---------- Startseite im Browser: nur installieren ---------- */
+// Die Erfassung läuft in der installierten App. Der Ausweg "Im Browser öffnen" bleibt für Geräte, die nicht installieren können.
+// Auf dem Testserver öffnet sich direkt die App, mit ?land die Startseite
+const local=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+let inBrowser=false;try{inBrowser=localStorage.getItem('jaz-browser')==='1'}catch(e){}
+const landing=local?/[?&]land\b/.test(location.search):!installed&&!inBrowser&&matchMedia('(display-mode: browser)').matches;
+function land(){
+  document.body.classList.add('land');$('land').hidden=false;read();
+  const n=Object.keys(DB.days).length,say=s=>{$('lTxt').textContent=s;$('lTxt').hidden=!s};
+  const how=ios?'Tippe in Safari auf Teilen und dann auf „Zum Home-Bildschirm“. Öffne danach JAZ auf deinem Home-Bildschirm.'
+    :'Öffne das Menü deines Browsers und wähle „App installieren“ oder „Zum Startbildschirm hinzufügen“. Hast du den Link in einem Chat geöffnet, öffne ihn zuerst in Chrome.';
+  $('lOld').hidden=!n;
+  $('lOldTxt').textContent=`In diesem Browser ${n===1?'ist':'sind'} schon ${nDays(n)} erfasst. `+(ios?'Das iPhone übernimmt sie nicht von selbst: Erstelle zuerst eine Sicherung und lies sie nachher in der App unter Einstellungen ein.':'Installierst du mit diesem Browser, sind sie in der App auch da. Erstelle zur Sicherheit trotzdem eine Sicherung.');
+  $('lBtn').addEventListener('click',async()=>{const a=ask;if(!a){say(how);return}ask=null;a.prompt();const c=await a.userChoice;if(c&&c.outcome!=='accepted')say(how)});
+  $('lSave').addEventListener('click',async()=>{await backup();if(!$('bkMsg').hidden)say($('bkMsg').textContent)});
+  $('lOpen').addEventListener('click',()=>{try{localStorage.setItem('jaz-browser','1')}catch(e){}document.body.classList.remove('land');$('land').remove();boot()});
+  addEventListener('appinstalled',()=>{say('Installiert. Öffne jetzt JAZ auf deinem Startbildschirm, diese Seite kannst du schliessen.');$('lBtn').hidden=true;$('lOpen').hidden=true});
+}
+
 if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
   let reg=null;
   const had=!!navigator.serviceWorker.controller;
@@ -699,9 +718,9 @@ if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
 {
   const s=$('splash'),weg=()=>{s.classList.add('out');setTimeout(()=>s.remove(),400)};
   let again=false;try{again=!!sessionStorage.getItem('jaz-neu');sessionStorage.removeItem('jaz-neu')}catch(e){}
-  if(again)s.remove();else{s.addEventListener('click',weg);setTimeout(weg,1400)}
+  if(again||landing)s.remove();else{s.addEventListener('click',weg);setTimeout(weg,1400)}
 }
 function reload(){try{sessionStorage.setItem('jaz-neu','1')}catch(e){}location.reload()}
 $('verTop').textContent=$('ver').textContent='Version '+VER;
-boot();
+if(landing)land();else boot();
 }
