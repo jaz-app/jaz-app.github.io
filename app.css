@@ -64,7 +64,14 @@ input.bad{border-color:var(--red);color:var(--neg);background:light-dark(#fdeaed
 .chk{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:700;cursor:pointer}
 .chk input{width:24px;height:24px;min-height:0;flex:none;accent-color:var(--red)}
 .cal button.off{background:transparent;color:var(--grey)}
-.lp{display:flex;justify-content:space-between;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line);font-size:20px;font-weight:700}
+#tStart{width:100%;margin-bottom:6px;background:var(--ink);color:var(--bg)}
+#tHelp{margin-bottom:12px}
+#tBox{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 12px;padding:10px 12px;background:var(--field);border-inline-start:6px solid var(--red)}
+#tBox strong,#tBox span{display:block}
+#tStop{flex:none}
+#tBox span{font-size:28px;line-height:1.2;font-weight:800}
+#tBox.ring{background:var(--red);color:#fff}
+#tBox.ring button{border-color:#fff;color:#fff}
 .gap{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px;padding:2px 0 2px 12px;border-inline-start:4px solid var(--grey);font-weight:700;color:var(--grey)}
 .c.bad{border-inline-start:6px solid var(--red);background:light-dark(#fdeaed,#35121a);padding-inline:10px}
 .c.bad .tt{font-size:17px;line-height:1.25;color:var(--neg)}

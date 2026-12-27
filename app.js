@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=14; // gleich wie in sw.js
+const VER=15; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -86,7 +86,7 @@ function workDay(){
 function boot(){
   read();readCfg();ready=true;
   V=workDay();M=V.slice(0,7);
-  $('sync').textContent='';load();backupInfo();
+  readTimer();$('sync').textContent='';load();backupInfo();
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 }
 // Änderungen aus einem zweiten Fenster übernehmen, aber nie ein Feld umbauen, in dem gerade getippt wird
@@ -214,7 +214,7 @@ function drawRo(){
 }
 // Blöcke Start – Ende. Gespeichert wird wie immer: start, end und dazwischen die Pausen (s = Ende davor, e = nächster Start)
 function drawBlocks(){
-  const f=(id,lbl,v,at,now,x='')=>`<div class="row"><label for="${id}">${lbl}</label><input type="time" id="${id}" ${at} value="${esc(v)}"><button ${now} aria-label="${lbl} jetzt">Jetzt</button>${x}</div>`;
+  const f=(id,lbl,v,at,now,x='')=>`<div class="row"><label for="${id}">${lbl}</label><input class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" id="${id}" ${at} value="${esc(v)}"><button ${now} aria-label="${lbl} jetzt">Jetzt</button>${x}</div>`;
   let h=f('start','Start',D.start,'','data-now="start"');
   D.pauses.forEach((p,i)=>{
     h+=f(`p${i}s`,'Ende',p.s,`data-p="${i}" data-k="s"`,`data-pn="${i}" data-k="s"`)
@@ -260,12 +260,13 @@ function compute(){
   const T=today(),isT=V===T;
   $('dateLbl').textContent=fmt(V,{weekday:'short',day:'numeric',month:'long',year:V.slice(0,4)===T.slice(0,4)?undefined:'numeric'});
   $('today').hidden=isT;
-  const L=S.light;for(const i of ['monBtn','jazBtn','jazCell','dPrev','dNext'])$(i).hidden=L;
-  $('candH').textContent=L?'Pausenzeiten':'Mögliche Endzeiten';$('colA').textContent=L?'Arbeitsende':'Ende';$('colB').textContent=L?'Pause':'JAZ + / −';
+  const L=S.light;for(const i of ['jazBtn','jazCell'])$(i).hidden=L;
+  for(const i of ['dPrev','dNext'])$(i).hidden=L&&cur!=='day';
+  $('monBtn').hidden=L&&!allKeys().length;
   $('endHelp').textContent=L?'Der Start genügt. Das Ende brauchst du nur bei einem Unterbruch oder wenn du fertig bist.':'Das letzte Ende geht auch im Voraus als Plan. Der Tag zählt zum JAZ, sobald diese Zeit vorbei ist.';
   if(!ready||!D)return;
   $('delDay').hidden=!stored(V);
-  drawRo();drawDay(isT);drawMonth();drawSaldo();
+  drawTimer();drawRo();drawDay(isT);drawMonth();drawSaldo();
   const b=balance(shift(T,1)),el=$('jazNow');
   el.textContent=sg(b);el.className='num '+cls(b);
   const td=stored(T),r=td&&result(T,td);
@@ -325,12 +326,7 @@ function drawDay(isT){
   $('diffInfo').textContent=`Plus oder Minus gegenüber deinem Soll von ${hm(soll)} h. Rot ist die feste Grenze ohne Puffer, schwarz deine Zeit mit 5 min Puffer.`;
   const badRow=c=>`<div class="c bad"><div class="tt num">${clk(c.t)}<br>– ${clk(c.to)}</div><div class="d">Sinnlos: Du verlierst Zeit für nichts!</div>
     <div class="m num">Ab ${clk(c.t)} werden ${C[c.t].pz+C[c.t].ded} statt ${C[c.t-1].pz+C[c.t-1].ded} min Pause abgezogen. Bis ${clk(c.to)} bekommst du nicht mehr als um ${clk(c.t-1)} (Arbeit ${hm(C[c.t-1].net)}).</div>${c.ok==null?'':`<div class="m num ok">Wieder sinnvoll ab ${clk(c.ok)}: ${c.ok-c.t+1} min länger da, ${C[c.ok].net-C[c.t-1].net} min gutgeschrieben.</div>`}</div>`;
-  if(S.light){ // nur: wie viel Pause weggeht, je nach Arbeitsende
-    const J=[],pz=m=>{const n=C[m].pz+C[m].ded;return n?n+' min':'keine'},li=(a,b)=>`<div class="lp num"><span>${a}</span><strong>${b}</strong></div>`;
-    for(let m=lo+1;m<=hi;m++)if(C[m].ded>C[m-1].ded)J.push(m);
-    $('diffInfo').textContent='So viel Pause wird abgezogen, je nachdem, wann du aufhörst.';
-    $('cands').innerHTML=li(J.length?'bis '+clk(J[0]-1):'egal wann',pz(lo))+J.map(m=>li('ab '+clk(m),pz(m))).join('');
-  }else $('cands').innerHTML=merged.map(c=>c.to?badRow(c):row(c.t,c.label,c.kind,c.lim)).join('');
+  $('cands').innerHTML=merged.map(c=>c.to?badRow(c):row(c.t,c.label,c.kind,c.lim)).join('');
   const pe=adj(tm(D.end));
   const se=merged.find(c=>c.kind==='main');
   // Die Werte darunter gehören immer zur grossen Zeit: geplantes Ende, sonst Ende bei Sollzeit. Nur während der Arbeit zeigen sie den Stand bis jetzt
@@ -353,7 +349,7 @@ function drawMonth(){
     const k=M+'-'+p2(i),d=stored(k),r=d&&result(k,d);let txt='',c='';
     if(r&&r.done){net+=r.net;soll+=r.soll;if(counts(k))bal+=r.diff;txt=sg(r.diff);c=cls(r.diff)}else if(r){const f=r.why==='Pause prüfen';txt=f?'prüfen':'offen';c=f?'neg':''}
     cells+=`<button data-day="${k}" class="${k===V?'sel':''} ${k===T?'now':''} ${locked(k,d)?'off':''}" aria-label="${esc(fmt(k,{day:'numeric',month:'long'}))}${txt?', '+txt:''}">${i}<b class="${c}">${txt||'&nbsp;'}</b></button>`;
-    if(d)rows.push(`<button class="h" data-day="${k}"><span>${esc(fmt(k,{weekday:'short',day:'numeric'}))}</span><span>${esc(d.start||'?')} – ${esc(d.end||'?')}</span><span class="j ${c}">${r.done?sg(r.diff):esc(r.why)}</span>${r.done?`<small>Effektiv ${hm(r.net)} · ${d.noPause?`Keine Pause gestempelt, ${r.ded} min Pflichtabzug`:`Pause ${hm(r.pz)}${r.ded?` + ${r.ded} min Abzug`:''}`}${counts(k)?` · JAZ ${sg(bal)}`:' · vor JAZ-Stand'}</small>`:''}</button>`);
+    if(d)rows.push(`<button class="h" data-day="${k}"><span>${esc(fmt(k,{weekday:'short',day:'numeric'}))}</span><span>${esc(d.start||'?')} – ${esc(d.end||'?')}</span><span class="j ${c}">${r.done?sg(r.diff):esc(r.why)}</span>${r.done?`<small>Effektiv ${hm(r.net)} · ${d.noPause?`Keine Pause gestempelt, ${r.ded} min Pflichtabzug`:`Pause ${hm(r.pz)}${r.ded?` + ${r.ded} min Abzug`:''}`}${S.light?'':counts(k)?` · JAZ ${sg(bal)}`:' · vor JAZ-Stand'}</small>`:''}</button>`);
   }
   $('cal').innerHTML=['Mo','Di','Mi','Do','Fr','Sa','So'].map((w,i)=>`<span${i===0&&lead?'':''}>${w}</span>`).join('')+'<i></i>'.repeat(lead)+cells;
   $('mNet').textContent=hm(net);$('mSoll').textContent=hm(soll);$('mDiff').textContent=sg(net-soll);$('mDiff').className='num '+cls(net-soll);
@@ -401,7 +397,7 @@ for(const v in PAGES)$(PAGES[v]).addEventListener('click',()=>{
 for(const b of ['monBack','jazBack','setBack'])$(b).addEventListener('click',()=>history.back());
 addEventListener('popstate',e=>{
   const s=e.state||{};cur=s.p==='day'||Object.hasOwn(PAGES,s.p||'')?s.p:null;
-  if(S.light&&cur&&cur!=='vSet'){cur=null;history.replaceState(null,'')} // Light kennt nur die Hauptseite
+  if(S.light&&cur==='vJaz'){cur=null;history.replaceState(null,'')} // Light hat kein JAZ-Konto
   showPage();
   if(cur==='day')go(s.k);
   else if(cur==null){const h=S.light?workDay():s.home||today();if(V!==h||ro)go(h);else compute()}
@@ -409,19 +405,102 @@ addEventListener('popstate',e=>{
 });
 if(history.state)history.replaceState(null,''); // nach Neuladen startet die Hauptseite
 
+/* ---------- Pausentimer ---------- */
+// Webseiten dürfen bei gesperrtem Bildschirm nicht selbst wecken, laufender Ton geht aber weiter.
+// Darum spielt eine Tonspur: still bis zur 28. Minute, dann der Wecker
+const PMIN=28,RING=30,RATE=8000;
+let timer=null,snd=null,sndUrl='',sndOff=true; // timer = {k: Tag, from: Pausenbeginn hh:mm, at: Weckzeit in ms}
+function track(sec){
+  const n=Math.round((sec+RING)*RATE),b=new Uint8Array(44+n).fill(128),v=new DataView(b.buffer),w=(o,s)=>{for(let i=0;i<s.length;i++)b[o+i]=s.charCodeAt(i)};
+  w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,RATE,true);v.setUint32(28,RATE,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);
+  const a=44+Math.round(sec*RATE);
+  for(let i=0;i<RING*RATE;i++){const t=i/RATE%1.2,j=Math.floor(t/.2),x=t%.2;if(j<4&&x<.14)b[a+i]=128+Math.round(110*Math.min(1,x/.008,(.14-x)/.008)*Math.sin(2*Math.PI*(j%2?1175:880)*x))}
+  return new Blob([b],{type:'audio/wav'});
+}
+// Ton starten, nur direkt nach einem Fingertipp erlaubt
+function play(){
+  if(!timer)return;const left=Math.max(0,(timer.at-Date.now())/1000);
+  if(!snd){snd=new Audio();snd.addEventListener('playing',()=>{sndOff=false;drawTimer()});snd.addEventListener('ended',()=>drawTimer())}
+  if(sndUrl)URL.revokeObjectURL(sndUrl);
+  snd.src=sndUrl=URL.createObjectURL(track(left));
+  const p=snd.play();if(p)p.catch(()=>{sndOff=true;drawTimer()});
+  try{
+    navigator.mediaSession.metadata=new MediaMetadata({title:'Pausentimer: Erinnerung um '+clk(tm(timer.from)+PMIN),artist:'JAZ App',artwork:[{src:'icon-192.png',sizes:'192x192',type:'image/png'}]});
+    for(const a of ['pause','stop'])navigator.mediaSession.setActionHandler(a,()=>{if(timer&&Date.now()>=timer.at)stopTimer()});
+  }catch(e){}
+}
+function saveTimer(){try{if(timer)localStorage.setItem('jaz-timer',JSON.stringify(timer));else localStorage.removeItem('jaz-timer')}catch(e){}}
+function stopTimer(){timer=null;sndOff=true;saveTimer();if(snd){snd.pause();snd.removeAttribute('src')}if(sndUrl)URL.revokeObjectURL(sndUrl);sndUrl='';try{navigator.mediaSession.metadata=null}catch(e){}drawTimer()}
+// Beginn der offenen Pause: letztes Ende, nach dem noch kein neuer Start steht
+const openPause=d=>{if(!d||!d.start||d.noPause&&!d.end)return'';if(d.end)return d.end;const p=pausesOf(d).at(-1);return p&&p.s&&!p.e?p.s:''};
+function pauseAge(k,d){const f=tm(openPause(d)),st=tm(d&&d.start);return f==null||st==null?null:nowRel(k)-(f<st?f+1440:f)}
+function startTimer(){
+  const from=openPause(D),age=pauseAge(V,D);if(!from||age==null||age<0||age>=PMIN)return;
+  const at=new Date();at.setSeconds(0,0);timer={k:V,from,at:at.getTime()+(PMIN-age)*6e4};
+  saveTimer();play();drawTimer();
+}
+function drawTimer(){
+  if(timer&&openPause(stored(timer.k))!==timer.from){stopTimer();return} // neuer Start eingetragen: Pause vorbei
+  const age=D&&!timer?pauseAge(V,D):null,ok=age!=null&&age<PMIN&&age>-960;
+  $('tStart').hidden=!ok||age<0;$('tHelp').hidden=!ok;
+  if(ok)$('tHelp').textContent=age<0?`Den Pausentimer kannst du ab ${openPause(D)} starten.`:`Erinnert dich um ${clk(tm(openPause(D))+PMIN)} mit einem Ton, nach ${PMIN} Minuten Pause. Lass die App dafür offen und den Ton eingeschaltet.`;
+  $('tBox').hidden=!timer;if(!timer)return;
+  const left=Math.ceil((timer.at-Date.now())/1000),ring=left<=0;
+  $('tBox').classList.toggle('ring',ring);
+  const s=ring?`${PMIN} Minuten Pause sind um. Denk ans Stempeln!`:sndOff?'Tippe einmal auf den Bildschirm, damit der Ton wieder aktiv ist.':`Pausentimer, Ton um ${clk(tm(timer.from)+PMIN)}`;
+  if($('tTxt').textContent!==s)$('tTxt').textContent=s;
+  $('tLeft').textContent=ring?'':Math.floor(left/60)+':'+p2(left%60);
+}
+function runTimer(){
+  if(!timer)return;const now=Date.now();
+  if(now-timer.at>36e5){stopTimer();return} // längst vorbei
+  if(snd&&snd.src&&!sndOff&&!snd.ended&&isFinite(snd.duration)){ // Tonspur und Uhr zusammenhalten, falls das Handy sie angehalten hat
+    const r=snd.duration-RING,soll=r-(timer.at-now)/1000;
+    if(soll>=0&&now>=timer.at){if(snd.currentTime<r-.5)snd.currentTime=r}else if(Math.abs(snd.currentTime-soll)>2)snd.currentTime=Math.max(0,soll);
+    if(snd.paused)snd.play().catch(()=>{sndOff=true});
+  }
+  if(now>=timer.at&&!timer.rang){timer.rang=true;saveTimer();try{navigator.vibrate&&navigator.vibrate([400,200,400,200,800])}catch(e){}}
+  drawTimer();
+}
+setInterval(runTimer,1000);
+$('tStart').addEventListener('click',startTimer);
+$('tStop').addEventListener('click',stopTimer);
+document.addEventListener('click',e=>{if(timer&&sndOff&&!['tStart','tStop'].includes(e.target.id)&&Date.now()<timer.at+RING*1000)play()});
+function readTimer(){try{const t=JSON.parse(localStorage.getItem('jaz-timer'));if(t&&isDay(String(t.k))&&okT(t.from)&&Number.isFinite(t.at)&&Date.now()-t.at<36e5)timer={k:t.k,from:t.from,at:t.at,rang:!!t.rang}}catch(e){}}
+
 /* ---------- Eingaben ---------- */
 let armed=false;
+// Zeiten werden getippt: 630 oder 0630 ergibt 06:30, der Doppelpunkt kommt von selbst
+const getTime=t=>t.id==='start'?D.start:t.id==='end'?D.end:D.pauses[+t.dataset.p][t.dataset.k];
+function setTime(t,v){if(getTime(t)===v)return;if(t.id==='start')D.start=v;else if(t.id==='end')D.end=v;else D.pauses[+t.dataset.p][t.dataset.k]=v;touch()}
+function typeTime(t,del){ // fertige Zeit, '' für leer, null solange etwas fehlt
+  if(!del){
+    const m=/^\s*(\d{1,2})\s*[:.,h]\s*(\d{0,2})/.exec(t.value);let h,n;
+    if(m){h=m[1].padStart(2,'0');n=m[2]}
+    else{let d=t.value.replace(/\D/g,'');if(d&&(d[0]>'2'||+d.slice(0,2)>23))d='0'+d;h=d.slice(0,2);n=d.slice(2,4)}
+    const v=h.length<2?h:h+':'+n;if(t.value!==v)t.value=v;
+  }
+  return t.value===''?'':okT(t.value)||null;
+}
+function endTime(t){ // beim Verlassen: 6 wird 06:00, Unmögliches wird zurückgenommen
+  if(!D||!t.isConnected||t.value===getTime(t))return;
+  let v=typeTime(t,false);
+  if(v==null){const[h,n='']=t.value.split(':');v=okT(h.padStart(2,'0')+':'+n.padEnd(2,'0'))}
+  if(v||t.value===''){t.value=v;setTime(t,v);return}
+  t.value=getTime(t);$('addMsg').textContent='Diese Zeit gibt es nicht. Tippe vier Ziffern, zum Beispiel 0630 für 06:30.';$('addMsg').hidden=false;
+}
+document.addEventListener('focusin',e=>{const t=e.target;if(t.classList.contains('time'))setTimeout(()=>{if(document.activeElement===t)t.select()},0)});
+document.addEventListener('focusout',e=>{if(e.target.classList.contains('time'))endTime(e.target)});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('time'))e.target.blur()});
 document.addEventListener('input',e=>{
   if(!ready)return;const t=e.target,ds=t.dataset;
-  if(t.id==='start')D.start=t.value;
-  else if(t.id==='end')D.end=t.value;
-  else if(ds.p!=null)D.pauses[+ds.p][ds.k]=t.value;
-  else return;
-  touch();
+  if(!t.classList.contains('time'))return;
+  const v=typeTime(t,/^delete/.test(e.inputType||''));if(v!=null)setTime(t,v);
 });
 document.addEventListener('change',e=>{
   if(!ready)return;const t=e.target,ds=t.dataset;
-  if(t.id==='soll'){const v=dur(t.value);if(v==null||v<0){t.value=S.soll;return}setSoll(hm(v));saveCfg()}
+  if(t.classList.contains('time'))endTime(t);
+  else if(t.id==='soll'){const v=dur(t.value);if(v==null||v<0){t.value=S.soll;return}setSoll(hm(v));saveCfg()}
   else if(t.id==='view'){S.light=t.value==='light';saveCfg()}
   else if(t.id==='mode'){S.mode=t.value==='schicht'?'schicht':'tag';saveCfg()}
   else if(t.id==='extra'){D.extra=t.checked;if(!D.extra)delete D.extra;D.soll=D.extra?'0:00':S.soll;touch()}
@@ -498,7 +577,7 @@ if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
   navigator.serviceWorker.addEventListener('controllerchange',()=>{
     if(!had||broken)return;
     // Direkt nach dem Öffnen von selbst neu laden, sonst nur fragen, damit niemand beim Tippen unterbrochen wird
-    if(performance.now()<15000&&!typing()&&cur==null&&$('saldo').value==='')reload();else note('Eine neue Version ist da.',true);
+    if(performance.now()<15000&&!typing()&&cur==null&&!timer&&$('saldo').value==='')reload();else note('Eine neue Version ist da.',true);
   });
 }
 /* ---------- Startbild ---------- */

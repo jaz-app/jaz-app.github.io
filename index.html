@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>JAZ App</title>
 <meta name="description" content="Arbeitszeit erfassen, Feierabend ablesen und das Jahresarbeitszeit-Konto mitführen. Alle Einträge bleiben auf deinem Gerät.">
 <meta name="robots" content="noindex">
@@ -22,6 +22,7 @@
 <header><button id="setBtn" aria-expanded="false" aria-controls="vSet"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="5.6" stroke-width="3"/><path stroke-width="3.4" d="M12 1.5v4M12 18.500v4M1.500 12h4M18.500 12h4M4.600 4.600l2.800 2.800M16.600 16.600l2.800 2.800M4.600 19.400l2.800-2.800M16.600 7.400l2.800-2.800"/></svg><span>Einstellungen</span></button><button id="monBtn" aria-expanded="false" aria-controls="vMon">Monat</button><button id="jazBtn" aria-expanded="false" aria-controls="vJaz">JAZ-Konto</button><b>Arbeitszeit</b></header>
 <div id="sync" role="status"></div>
 <div class="warn" id="net" role="status" hidden><span id="netTxt"></span> <button id="netBtn" hidden>Neu laden</button></div>
+<div id="tBox" hidden><div><strong id="tTxt" role="status"></strong><span id="tLeft" class="num"></span></div><button id="tStop">Stopp</button></div>
 
 <div id="vMain">
 <div class="nav"><button id="dPrev" aria-label="Tag zurück">◀</button><strong id="dateLbl"></strong><button id="dNext" aria-label="Tag vor">▶</button></div>
@@ -36,6 +37,8 @@
   <div id="weBox" hidden><label class="chk" for="extra"><input type="checkbox" id="extra" aria-describedby="weSub"><span id="weLbl"></span></label><p class="sub" id="weSub"></p></div>
   <div id="formBody">
   <div id="blocks"></div>
+  <button id="tStart" hidden>Pausentimer starten</button>
+  <div class="sub" id="tHelp" hidden></div>
   <button class="add" id="addP">+ Weiterer Start – Ende</button>
   <p class="perr" id="addMsg" role="alert" hidden></p>
   <div class="sub" id="pHelp">Arbeit unterbrochen? Füge einen weiteren Start hinzu, die Zeit dazwischen zählt als Pause. Ohne Unterbruch wird nur die Pflichtpause abgezogen.</div>
@@ -58,9 +61,9 @@
 </div>
 
 <section id="candSec">
-  <h2 id="candH"></h2>
+  <h2>Mögliche Endzeiten</h2>
   <p class="sub" id="diffInfo"></p>
-  <div class="colh"><span id="colA"></span><span id="colB"></span></div>
+  <div class="colh"><span>Ende</span><span>JAZ + / −</span></div>
   <div class="list" id="cands"></div>
 </section>
 
@@ -114,7 +117,7 @@
 <button class="toBack" id="setBack">Zurück</button>
 <section>
   <h2>Einstellungen &amp; Regeln</h2>
-  <div class="f"><label for="view">Umfang<small>Light: Startzeit genügt, zeigt Ende und Pausen. Full: dazu Monat, Verlauf und JAZ-Konto.</small></label>
+  <div class="f"><label for="view">Umfang<small>Light: Startzeit genügt, ohne JAZ-Konto. Full: mit JAZ-Konto und Blättern zwischen den Tagen.</small></label>
     <select id="view"><option value="full">JAZ Full</option><option value="light">JAZ Light</option></select></div>
   <div class="f"><label for="mode">Arbeitsmodell<small>Tagarbeit: Sa/So nur auf Aktivierung. Schicht: jeder Tag offen.</small></label>
     <select id="mode"><option value="tag">Tag (Mo–Fr)</option><option value="schicht">Schicht</option></select></div>
