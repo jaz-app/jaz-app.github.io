@@ -23,7 +23,9 @@ button.x{border-color:var(--line);color:var(--grey);padding:0 12px}
 
 header{display:flex;align-items:center;gap:12px;padding:18px 0 0;border-bottom:8px solid var(--red)}
 header{align-items:center;padding-bottom:10px}
-#sync{color:var(--grey);font-size:13px;line-height:20px;min-height:20px;text-align:end}
+#top{display:flex;justify-content:space-between;gap:12px;color:var(--grey);font-size:13px;line-height:20px;min-height:20px;margin:2px 0 4px}
+#verTop{font-weight:700}
+#pBtn:disabled{background:var(--field);color:var(--grey);border-color:var(--line);cursor:default}
 #jazBtn,#monBtn{flex:none}
 header button[aria-expanded=true],header button.on{background:var(--ink);color:var(--bg)}
 #setBtn{display:flex;gap:8px;align-items:center;padding:0 9px;flex:none}

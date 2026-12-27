@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=16; // gleich wie in sw.js
+const VER=17; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -470,9 +470,12 @@ function drawTimer(){
   }
   if(D){
     const on=running(),f=openPause(D),a=since(V,D,f||D.end),fresh=a!=null&&a>=0&&a<PMIN,back=!f&&undoP&&undoP.back&&undoP.k===V&&undoP.n===D.pauses.length;
-    $('pBtn').hidden=!on||(f?a<1:!(a==null||a<0||fresh));$('pBtn').textContent=f?'Pause beenden':'Pause starten';
-    $('tHelp').hidden=!on||!!f||$('pBtn').hidden;
-    $('tHelp').textContent=`Trägt ${fresh?D.end:'die aktuelle Zeit'} als Pausenbeginn ein und startet den Timer: ${PAUSE} Minuten, mit Ton nach ${PMIN} Minuten. Lass die App dafür offen.`;
+    // Heute steht der Knopf immer da; geht er gerade nicht, steht darunter warum
+    const why=!D.start?'Trag zuerst oben den Start ein, dann kannst du die Pause mit einem Druck starten.':!on?`Der Start ${D.start} passt nicht zur aktuellen Zeit, darum geht der Pausenknopf nicht.`
+      :!f&&a!=null&&a>=PMIN?`Das Ende ${D.end} ist schon eingetragen. Für eine weitere Pause tippe auf „+ Weiterer Start – Ende“ und trag den neuen Start ein.`:'';
+    $('pBtn').hidden=!on&&V!==today();$('pBtn').disabled=!!why||!!f&&a<1;$('pBtn').textContent=f?'Pause beenden':'Pause starten';
+    $('tHelp').hidden=$('pBtn').hidden||!!f;
+    $('tHelp').textContent=why||`Trägt ${fresh?D.end:'die aktuelle Zeit'} bei „Ende / Pause“ ein und startet den Timer: ${PAUSE} Minuten, mit Ton nach ${PMIN} Minuten. Lass die App dafür offen.`;
     $('pCtl').hidden=!on||!(f||back);$('tStart').hidden=!f||!!timer||!fresh;
   }
   $('tBox').hidden=!timer;if(!timer)return;
@@ -622,6 +625,6 @@ if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
   if(again)s.remove();else{s.addEventListener('click',weg);setTimeout(weg,1400)}
 }
 function reload(){try{sessionStorage.setItem('jaz-neu','1')}catch(e){}location.reload()}
-$('ver').textContent='Version '+VER;
+$('verTop').textContent=$('ver').textContent='Version '+VER;
 boot();
 }
