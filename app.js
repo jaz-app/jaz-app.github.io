@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=24; // gleich wie in sw.js
+const VER=25; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -540,8 +540,8 @@ function drawTimer(){
       if(f)fb.disabled=true;$('tAsk').hidden=!ask||noAsk===key}
     else{fb.hidden=!day||!!D.end&&!(on&&a!=null&&a<0);fb.disabled=!on}
     $('tLate').hidden=!ask||noAsk!==key;$('eDel').hidden=!D.end;
-    $('tHelp').hidden=!day||!!f;
-    $('tHelp').textContent=why||(row?'Die Knöpfe tragen die aktuelle Zeit ein. Oder tippe die Uhrzeit rechts ein.':`„Pause beginnt“ trägt ${fresh?D.end:'die aktuelle Zeit'} ein und fragt dich, ob du den ${PAUSE}-Minuten-Timer willst. Oder tippe die Uhrzeit rechts ein.`);
+    $('tHelp').hidden=day&&!!f;
+    $('tHelp').textContent=!day?'Die Pausenknöpfe erscheinen am Tag selbst.':why||(row?'Die Knöpfe tragen die aktuelle Zeit ein. Oder tippe die Uhrzeit rechts ein.':`„Pause beginnt“ trägt ${fresh?D.end:'die aktuelle Zeit'} ein und fragt dich, ob du den ${PAUSE}-Minuten-Timer willst. Oder tippe die Uhrzeit rechts ein.`);
     $('pCtl').hidden=!on||!row;
   }
   const tb=$('tBox');if(!tb)return; // steht in der Zeile der letzten Pause
