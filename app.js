@@ -1,6 +1,6 @@
 'use strict';
 {
-const VER=15; // gleich wie in sw.js
+const VER=16; // gleich wie in sw.js
 const $=id=>document.getElementById(id);
 const DEF=[{h:'5:30',p:15},{h:'7:00',p:30},{h:'9:00',p:60}];
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -217,11 +217,11 @@ function drawBlocks(){
   const f=(id,lbl,v,at,now,x='')=>`<div class="row"><label for="${id}">${lbl}</label><input class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" id="${id}" ${at} value="${esc(v)}"><button ${now} aria-label="${lbl} jetzt">Jetzt</button>${x}</div>`;
   let h=f('start','Start',D.start,'','data-now="start"');
   D.pauses.forEach((p,i)=>{
-    h+=f(`p${i}s`,'Ende',p.s,`data-p="${i}" data-k="s"`,`data-pn="${i}" data-k="s"`)
+    h+=f(`p${i}s`,'Ende / Pause',p.s,`data-p="${i}" data-k="s"`,`data-pn="${i}" data-k="s"`)
       +`<div class="gap"><span id="pl${i}" class="num">Pause</span><button class="x" data-del="${i}" aria-label="Start – Ende ${i+2} entfernen">✕</button></div><p class="perr" id="pe${i}" role="alert" hidden></p>`
       +f(`p${i}e`,'Start',p.e,`data-p="${i}" data-k="e"`,`data-pn="${i}" data-k="e"`);
   });
-  $('blocks').innerHTML=h+f('end','Ende',D.end,'','data-now="end"','<button class="x" id="clrEnd" aria-label="Ende löschen">✕</button>');
+  $('blocks').innerHTML=h+f('end','Ende / Pause',D.end,'','data-now="end"','<button class="x" id="clrEnd" aria-label="Ende löschen">✕</button>');
 }
 function addBlock(){
   if(!D.start||!D.end){$('addMsg').textContent=`Trag zuerst ${D.start?'das Ende':'den Start'} ein, dann geht es mit dem nächsten Start weiter.`;$('addMsg').hidden=false;$(D.start?'end':'start').focus();return}
@@ -408,7 +408,7 @@ if(history.state)history.replaceState(null,''); // nach Neuladen startet die Hau
 /* ---------- Pausentimer ---------- */
 // Webseiten dürfen bei gesperrtem Bildschirm nicht selbst wecken, laufender Ton geht aber weiter.
 // Darum spielt eine Tonspur: still bis zur 28. Minute, dann der Wecker
-const PMIN=28,RING=30,RATE=8000;
+const PAUSE=30,PMIN=28,RING=30,RATE=8000;
 let timer=null,snd=null,sndUrl='',sndOff=true; // timer = {k: Tag, from: Pausenbeginn hh:mm, at: Weckzeit in ms}
 function track(sec){
   const n=Math.round((sec+RING)*RATE),b=new Uint8Array(44+n).fill(128),v=new DataView(b.buffer),w=(o,s)=>{for(let i=0;i<s.length;i++)b[o+i]=s.charCodeAt(i)};
@@ -431,25 +431,56 @@ function play(){
 }
 function saveTimer(){try{if(timer)localStorage.setItem('jaz-timer',JSON.stringify(timer));else localStorage.removeItem('jaz-timer')}catch(e){}}
 function stopTimer(){timer=null;sndOff=true;saveTimer();if(snd){snd.pause();snd.removeAttribute('src')}if(sndUrl)URL.revokeObjectURL(sndUrl);sndUrl='';try{navigator.mediaSession.metadata=null}catch(e){}drawTimer()}
-// Beginn der offenen Pause: letztes Ende, nach dem noch kein neuer Start steht
-const openPause=d=>{if(!d||!d.start||d.noPause&&!d.end)return'';if(d.end)return d.end;const p=pausesOf(d).at(-1);return p&&p.s&&!p.e?p.s:''};
-function pauseAge(k,d){const f=tm(openPause(d)),st=tm(d&&d.start);return f==null||st==null?null:nowRel(k)-(f<st?f+1440:f)}
-function startTimer(){
-  const from=openPause(D),age=pauseAge(V,D);if(!from||age==null||age<0||age>=PMIN)return;
+// Offene Pause: letztes Ende, nach dem noch kein neuer Start steht. Gibt deren Beginn zurück
+const openPause=d=>{const p=d&&d.start?pausesOf(d).at(-1):null;return p&&p.s&&!p.e?p.s:''};
+// Minuten seit der Uhrzeit t am Arbeitstag k (nach Mitternacht zählt weiter)
+function since(k,d,t){const f=tm(t),st=tm(d&&d.start);return f==null||st==null?null:nowRel(k)-(f<st?f+1440:f)}
+function setTimer(from,age){
   const at=new Date();at.setSeconds(0,0);timer={k:V,from,at:at.getTime()+(PMIN-age)*6e4};
-  saveTimer();play();drawTimer();
+  saveTimer();play();
+}
+function startTimer(){const from=openPause(D),age=from?since(V,D,from):null;if(age!=null&&age>=0&&age<PMIN)setTimer(from,age);drawTimer()}
+const running=()=>{const a=D?since(V,D,D.start):null;return a!=null&&a>=0&&a<960}; // läuft der angezeigte Arbeitstag gerade?
+let undoP=null; // letzter Druck auf den Pausenknopf: {k, n: Anzahl Pausen, end: Ende davor, back: Pause wurde beendet}
+function pauseBtn(){
+  if(!running())return;
+  if(openPause(D)){D.pauses.at(-1).e=clk(nowM());undoP={k:V,n:D.pauses.length,back:true}}
+  else{
+    // Ein eben eingetragenes Ende ist der Pausenbeginn. Ein geplantes Feierabend-Ende bleibt stehen, ausser es läge mitten in der Pause
+    const a=since(V,D,D.end),done=a!=null&&a>=0,end=D.end;if(done&&a>=PMIN)return;
+    delete D.noPause;D.pauses.push({s:done?end:clk(nowM()),e:''});if(done||a>-60)D.end='';
+    undoP={k:V,n:D.pauses.length,end};
+  }
+  drawBlocks();touch();if(openPause(D))startTimer();
+}
+function pauseUndo(){
+  const u=undoP&&undoP.k===V&&undoP.n===D.pauses.length?undoP:null;undoP=null;
+  if(openPause(D)){D.pauses.pop();if(u&&u.end!=null)D.end=u.end}
+  else if(u&&u.back){D.pauses.at(-1).e=''}
+  drawBlocks();touch();if(u&&u.back)startTimer();
 }
 function drawTimer(){
-  if(timer&&openPause(stored(timer.k))!==timer.from){stopTimer();return} // neuer Start eingetragen: Pause vorbei
-  const age=D&&!timer?pauseAge(V,D):null,ok=age!=null&&age<PMIN&&age>-960;
-  $('tStart').hidden=!ok||age<0;$('tHelp').hidden=!ok;
-  if(ok)$('tHelp').textContent=age<0?`Den Pausentimer kannst du ab ${openPause(D)} starten.`:`Erinnert dich um ${clk(tm(openPause(D))+PMIN)} mit einem Ton, nach ${PMIN} Minuten Pause. Lass die App dafür offen und den Ton eingeschaltet.`;
+  if(timer){
+    const d=stored(timer.k),f=openPause(d);
+    if(f!==timer.from){ // neuer Start: Pause vorbei. Nur der Beginn geändert: Timer mitnehmen
+      const a=f?since(timer.k,d,f):null;
+      if(a==null||a<0||a>=PMIN||timer.k!==V){stopTimer();return}
+      setTimer(f,a);
+    }
+  }
+  if(D){
+    const on=running(),f=openPause(D),a=since(V,D,f||D.end),fresh=a!=null&&a>=0&&a<PMIN,back=!f&&undoP&&undoP.back&&undoP.k===V&&undoP.n===D.pauses.length;
+    $('pBtn').hidden=!on||(f?a<1:!(a==null||a<0||fresh));$('pBtn').textContent=f?'Pause beenden':'Pause starten';
+    $('tHelp').hidden=!on||!!f||$('pBtn').hidden;
+    $('tHelp').textContent=`Trägt ${fresh?D.end:'die aktuelle Zeit'} als Pausenbeginn ein und startet den Timer: ${PAUSE} Minuten, mit Ton nach ${PMIN} Minuten. Lass die App dafür offen.`;
+    $('pCtl').hidden=!on||!(f||back);$('tStart').hidden=!f||!!timer||!fresh;
+  }
   $('tBox').hidden=!timer;if(!timer)return;
-  const left=Math.ceil((timer.at-Date.now())/1000),ring=left<=0;
+  const now=Date.now(),ring=now>=timer.at,left=Math.ceil((timer.at-now)/1000)+(PAUSE-PMIN)*60;
   $('tBox').classList.toggle('ring',ring);
-  const s=ring?`${PMIN} Minuten Pause sind um. Denk ans Stempeln!`:sndOff?'Tippe einmal auf den Bildschirm, damit der Ton wieder aktiv ist.':`Pausentimer, Ton um ${clk(tm(timer.from)+PMIN)}`;
+  const s=left<=0?`${PAUSE} Minuten Pause sind um. Zeit zum Stempeln!`:ring?`${PMIN} Minuten sind um. Denk ans Stempeln!`:sndOff?'Tippe einmal auf den Bildschirm, damit der Ton wieder aktiv ist.':`Pause bis ${clk(tm(timer.from)+PAUSE)}, Ton um ${clk(tm(timer.from)+PMIN)}`;
   if($('tTxt').textContent!==s)$('tTxt').textContent=s;
-  $('tLeft').textContent=ring?'':Math.floor(left/60)+':'+p2(left%60);
+  $('tLeft').textContent=left<=0?'':Math.floor(left/60)+':'+p2(left%60);
 }
 function runTimer(){
   if(!timer)return;const now=Date.now();
@@ -464,8 +495,11 @@ function runTimer(){
 }
 setInterval(runTimer,1000);
 $('tStart').addEventListener('click',startTimer);
+$('pBtn').addEventListener('click',pauseBtn);
+$('pUndo').addEventListener('click',pauseUndo);
+$('pEdit').addEventListener('click',()=>{const f=$('p'+(D.pauses.length-1)+(openPause(D)?'s':'e'));if(f)f.focus()});
 $('tStop').addEventListener('click',stopTimer);
-document.addEventListener('click',e=>{if(timer&&sndOff&&!['tStart','tStop'].includes(e.target.id)&&Date.now()<timer.at+RING*1000)play()});
+document.addEventListener('click',e=>{if(timer&&sndOff&&!['tStart','tStop','pBtn','pUndo'].includes(e.target.id)&&Date.now()<timer.at+RING*1000)play()});
 function readTimer(){try{const t=JSON.parse(localStorage.getItem('jaz-timer'));if(t&&isDay(String(t.k))&&okT(t.from)&&Number.isFinite(t.at)&&Date.now()-t.at<36e5)timer={k:t.k,from:t.from,at:t.at,rang:!!t.rang}}catch(e){}}
 
 /* ---------- Eingaben ---------- */

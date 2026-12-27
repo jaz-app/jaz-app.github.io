@@ -52,8 +52,8 @@ header b{margin-inline-start:auto;font-size:20px;font-weight:800;font-stretch:11
 .stats strong.pos{color:var(--ok)}.stats strong.neg{color:var(--neg)}
 #hint{font-size:14px;color:var(--grey);margin:8px 0 0}#hint.neg{color:var(--neg);font-weight:600}
 
-.row{display:grid;grid-template-columns:3.2em minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-bottom:8px}
-.row label{font-weight:700;font-size:15px}
+.row{display:grid;grid-template-columns:3.4em minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-bottom:8px}
+.row label{line-height:1.2;font-weight:700;font-size:15px}
 .row button{padding:0 12px}
 .row input:last-child{grid-column:2/-1}
 .sub.neg{color:var(--neg);font-weight:600}
@@ -64,8 +64,9 @@ input.bad{border-color:var(--red);color:var(--neg);background:light-dark(#fdeaed
 .chk{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:700;cursor:pointer}
 .chk input{width:24px;height:24px;min-height:0;flex:none;accent-color:var(--red)}
 .cal button.off{background:transparent;color:var(--grey)}
-#tStart{width:100%;margin-bottom:6px;background:var(--ink);color:var(--bg)}
+#pBtn{width:100%;min-height:52px;margin-bottom:6px;background:var(--ink);color:var(--bg)}
 #tHelp{margin-bottom:12px}
+#pCtl{margin-bottom:14px}#pCtl button{flex:1 0 auto}
 #tBox{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 12px;padding:10px 12px;background:var(--field);border-inline-start:6px solid var(--red)}
 #tBox strong,#tBox span{display:block}
 #tStop{flex:none}
